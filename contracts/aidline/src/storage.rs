@@ -6,15 +6,30 @@ use crate::types::{
     Stream, VerifierBond, VerifierStats,
 };
 
+/// Average Stellar Mainnet ledger close rate (~5 seconds per ledger):
+/// 86,400 seconds/day / 5 seconds/ledger = 17,280 ledgers/day.
 const DAY_IN_LEDGERS: u32 = 17_280;
 /// Ledger close time `DAY_IN_LEDGERS` assumes. Real ledgers close slightly
 /// slower, so converting seconds with it overestimates the ledgers needed and
 /// errs on the side of keeping data alive longer.
 const LEDGER_SECONDS: u64 = 86_400 / DAY_IN_LEDGERS as u64;
+/// Instance storage renewal target: 30 days (~518,400 ledgers).
 pub(crate) const INSTANCE_BUMP: u32 = 30 * DAY_IN_LEDGERS;
-pub(crate) const INSTANCE_THRESHOLD: u32 = INSTANCE_BUMP - DAY_IN_LEDGERS;
+/// Instance storage renewal threshold: 15 days (~259,200 ledgers), giving a
+/// 15-day renewal buffer so active contracts extend TTL without redundant no-ops.
+pub(crate) const INSTANCE_THRESHOLD: u32 = 15 * DAY_IN_LEDGERS;
+/// Persistent storage renewal target: 120 days (~2,073,600 ledgers).
 pub(crate) const PERSISTENT_BUMP: u32 = 120 * DAY_IN_LEDGERS;
-pub(crate) const PERSISTENT_THRESHOLD: u32 = PERSISTENT_BUMP - 7 * DAY_IN_LEDGERS;
+/// Persistent storage renewal threshold: 60 days (~1,036,800 ledgers), providing
+/// a 60-day safety window before expiry while avoiding premature host bumps.
+pub(crate) const PERSISTENT_THRESHOLD: u32 = 60 * DAY_IN_LEDGERS;
+/// Extra buffer past a campaign's deadline when pinning due dates via `bump_until`.
+const DUE_DATE_GRACE_LEDGERS: u32 = 7 * DAY_IN_LEDGERS;
+
+const _: () = {
+    assert!(INSTANCE_THRESHOLD > 0 && INSTANCE_THRESHOLD < INSTANCE_BUMP);
+    assert!(PERSISTENT_THRESHOLD > 0 && PERSISTENT_THRESHOLD < PERSISTENT_BUMP);
+};
 
 pub fn bump_instance(env: &Env) {
     env.storage()
@@ -46,7 +61,7 @@ fn ledgers_until(env: &Env, timestamp: u64) -> u32 {
 /// is capped at the network's maximum TTL. Repeated calls before `timestamp`
 /// do nothing, because the entry already expires at the same ledger.
 fn bump_until(env: &Env, key: &DataKey, timestamp: u64) {
-    let grace = PERSISTENT_BUMP - PERSISTENT_THRESHOLD;
+    let grace = DUE_DATE_GRACE_LEDGERS;
     let extend_to = ledgers_until(env, timestamp)
         .saturating_add(grace)
         .max(PERSISTENT_BUMP)
