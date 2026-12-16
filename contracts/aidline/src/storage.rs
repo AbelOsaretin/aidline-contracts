@@ -259,6 +259,7 @@ pub fn bump_campaign_ttl(env: &Env, id: u64) -> Result<(), Error> {
         DataKey::Beneficiaries(id),
         DataKey::MilestoneStreamDays(id),
         DataKey::CampaignDonors(id),
+        DataKey::CampaignSponsors(id),
         DataKey::CampaignPledges(id),
         DataKey::CampaignStart(id),
         DataKey::SlashedRecovery(id),
@@ -465,6 +466,49 @@ pub fn save_sponsor_pool(env: &Env, pool: &SponsorPool) {
 pub fn remove_sponsor_pool(env: &Env, campaign_id: u64, sponsor: &Address) {
     let key = DataKey::SponsorPool(campaign_id, sponsor.clone());
     env.storage().persistent().remove(&key);
+}
+
+pub fn campaign_sponsors(env: &Env, campaign_id: u64) -> Vec<Address> {
+    let key = DataKey::CampaignSponsors(campaign_id);
+    if let Some(sponsors) = env.storage().persistent().get(&key) {
+        bump(env, &key);
+        sponsors
+    } else {
+        Vec::new(env)
+    }
+}
+
+pub fn add_campaign_sponsor(env: &Env, campaign_id: u64, sponsor: &Address) {
+    let key = DataKey::CampaignSponsors(campaign_id);
+    let mut sponsors: Vec<Address> = env
+        .storage()
+        .persistent()
+        .get(&key)
+        .unwrap_or_else(|| Vec::new(env));
+    if !sponsors.contains(sponsor) {
+        sponsors.push_back(sponsor.clone());
+        env.storage().persistent().set(&key, &sponsors);
+        bump(env, &key);
+    }
+}
+
+pub fn remove_campaign_sponsor(env: &Env, campaign_id: u64, sponsor: &Address) {
+    let key = DataKey::CampaignSponsors(campaign_id);
+    let Some(sponsors): Option<Vec<Address>> = env.storage().persistent().get(&key) else {
+        return;
+    };
+    let mut remaining = Vec::new(env);
+    for addr in sponsors.iter() {
+        if addr != *sponsor {
+            remaining.push_back(addr);
+        }
+    }
+    if remaining.is_empty() {
+        env.storage().persistent().remove(&key);
+    } else {
+        env.storage().persistent().set(&key, &remaining);
+        bump(env, &key);
+    }
 }
 
 // ─── Issue #29: Verifier bond storage ────────────────────────────────────────
@@ -727,6 +771,59 @@ pub fn cleanup_unfunded_campaign(env: &Env, campaign_id: u64) {
     env.storage()
         .persistent()
         .remove(&DataKey::CampaignStart(campaign_id));
+}
+
+/// Removes the campaign record and all associated persistent entries when archiving
+/// a finalized campaign.
+pub fn remove_campaign_state(env: &Env, campaign: &Campaign) {
+    let id = campaign.id;
+    let persistent = env.storage().persistent();
+
+    let donors: Vec<Address> = persistent
+        .get(&DataKey::CampaignDonors(id))
+        .unwrap_or_else(|| Vec::new(env));
+    let sponsors: Vec<Address> = persistent
+        .get(&DataKey::CampaignSponsors(id))
+        .unwrap_or_else(|| Vec::new(env));
+    let max_nonce: u32 = persistent.get(&DataKey::ProposalNonce(id)).unwrap_or(0);
+
+    for donor in donors.iter() {
+        persistent.remove(&DataKey::Contribution(id, donor.clone()));
+        persistent.remove(&DataKey::UnmatchedDonation(id, donor.clone()));
+        persistent.remove(&DataKey::CancelVote(id, donor.clone()));
+        for nonce in 1..=max_nonce {
+            persistent.remove(&DataKey::BlockVote(id, nonce, donor.clone()));
+        }
+    }
+
+    for sponsor in sponsors.iter() {
+        persistent.remove(&DataKey::SponsorPool(id, sponsor));
+    }
+
+    for index in 0..campaign.milestones.len() {
+        persistent.remove(&DataKey::MilestoneApprovals(id, index));
+        persistent.remove(&DataKey::MilestoneApprovalProofs(id, index));
+        persistent.remove(&DataKey::Stream(id, index));
+    }
+
+    for key in [
+        DataKey::Campaign(id),
+        DataKey::MilestoneDueDates(id),
+        DataKey::Beneficiaries(id),
+        DataKey::MilestoneStreamDays(id),
+        DataKey::CampaignDonors(id),
+        DataKey::CampaignSponsors(id),
+        DataKey::CampaignPledges(id),
+        DataKey::CampaignStart(id),
+        DataKey::SlashedRecovery(id),
+        DataKey::CancelVoteTotal(id),
+        DataKey::ChallengeWindow(id),
+        DataKey::PendingApproval(id),
+        DataKey::ProposalNonce(id),
+        DataKey::StretchCount(id),
+    ] {
+        persistent.remove(&key);
+    }
 }
 
 // ─── Issue #9: Milestone approvals storage ───────────────────────────────────

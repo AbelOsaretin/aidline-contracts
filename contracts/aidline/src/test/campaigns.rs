@@ -514,3 +514,159 @@ fn cancelling_funded_campaign_uses_standard_refund_flow() {
     assert_eq!(s.client.refundable_amount(&id, &donor), 500);
     assert_eq!(s.client.refund(&donor, &id), 500);
 }
+
+// ─── Campaign archiving tests ─────────────────────────────────────────────────
+
+#[test]
+fn archive_campaign_cleans_completed_campaign_storage() {
+    use crate::types::DataKey;
+
+    let s = Setup::new();
+    let id = s.campaign();
+    let donor = s.donor(1_000);
+    s.client.donate(&donor, &id, &1_000);
+
+    s.client.approve_milestone(&id, &s.proof());
+    s.client.approve_milestone(&id, &s.proof());
+    s.client.approve_milestone(&id, &s.proof());
+    assert_eq!(s.client.get_campaign(&id).status, CampaignStatus::Completed);
+
+    s.client.archive_campaign(&id);
+    assert!(!s.env.events().all().events().is_empty());
+
+    assert_eq!(
+        s.client.try_get_campaign(&id),
+        Err(Ok(Error::CampaignNotFound))
+    );
+    assert_eq!(
+        s.client.try_archive_campaign(&id),
+        Err(Ok(Error::CampaignNotFound))
+    );
+
+    let (has_campaign, has_donors, has_start, has_approvals, has_proofs, has_contribution) =
+        s.env.as_contract(&s.client.address, || {
+            let p = s.env.storage().persistent();
+            (
+                p.has(&DataKey::Campaign(id)),
+                p.has(&DataKey::CampaignDonors(id)),
+                p.has(&DataKey::CampaignStart(id)),
+                p.has(&DataKey::MilestoneApprovals(id, 0)),
+                p.has(&DataKey::MilestoneApprovalProofs(id, 0)),
+                p.has(&DataKey::Contribution(id, donor.clone())),
+            )
+        });
+    assert!(!has_campaign);
+    assert!(!has_donors);
+    assert!(!has_start);
+    assert!(!has_approvals);
+    assert!(!has_proofs);
+    assert!(!has_contribution);
+}
+
+#[test]
+fn archive_campaign_rejects_active_and_expired_campaigns() {
+    let s = Setup::new();
+    let id = s.campaign();
+    let donor = s.donor(500);
+    s.client.donate(&donor, &id, &500);
+
+    assert_eq!(
+        s.client.try_archive_campaign(&id),
+        Err(Ok(Error::CampaignNotActive))
+    );
+
+    // Even after deadline expiry, an uncancelled active campaign remains refundable
+    // and cannot be archived.
+    s.pass_deadline();
+    assert_eq!(
+        s.client.try_archive_campaign(&id),
+        Err(Ok(Error::CampaignNotActive))
+    );
+    assert_eq!(s.client.refund(&donor, &id), 500);
+}
+
+#[test]
+fn archive_campaign_cancelled_requires_full_refunds_then_cleans_storage() {
+    use crate::types::DataKey;
+
+    let s = Setup::new();
+    let id = s.campaign();
+    let alice = s.donor(600);
+    let bob = s.donor(400);
+    s.client.donate(&alice, &id, &600);
+    s.client.donate(&bob, &id, &400);
+    s.client.cancel_campaign(&s.creator, &id);
+
+    // Fails while donors still have unclaimed refunds.
+    assert_eq!(
+        s.client.try_archive_campaign(&id),
+        Err(Ok(Error::CampaignNotActive))
+    );
+
+    // Fails after only partial refunds.
+    assert_eq!(s.client.refund(&alice, &id), 600);
+    assert_eq!(
+        s.client.try_archive_campaign(&id),
+        Err(Ok(Error::CampaignNotActive))
+    );
+
+    // Succeeds once all refunds are claimed.
+    assert_eq!(s.client.refund(&bob, &id), 400);
+    s.client.archive_campaign(&id);
+
+    assert_eq!(
+        s.client.try_get_campaign(&id),
+        Err(Ok(Error::CampaignNotFound))
+    );
+    let has_campaign = s.env.as_contract(&s.client.address, || {
+        s.env.storage().persistent().has(&DataKey::Campaign(id))
+    });
+    assert!(!has_campaign);
+}
+
+#[test]
+fn archive_campaign_blocks_while_streams_or_sponsor_pools_unsettled() {
+    let s = Setup::new();
+    let id = s.client.create_campaign_with_streams(
+        &s.creator,
+        &s.beneficiary,
+        &s.verifier,
+        &s.token.address,
+        &CampaignKind::Emergency,
+        &String::from_str(&s.env, "ipfs://stream-archive"),
+        &(s.env.ledger().timestamp() + 30 * DAY),
+        &vec![&s.env, 1_000],
+        &vec![&s.env, 10],
+    );
+    let sponsor = s.donor(2_000_000);
+    s.client
+        .deposit_sponsor_pool(&sponsor, &id, &5_000, &1_000_000, &1_000_000);
+    let donor = s.donor(1_000);
+    s.client.donate(&donor, &id, &1_000);
+
+    s.client.approve_milestone(&id, &s.proof());
+    assert_eq!(s.client.get_campaign(&id).status, CampaignStatus::Completed);
+
+    // Blocked while stream is unclaimed and sponsor pool is unreturned.
+    assert_eq!(
+        s.client.try_archive_campaign(&id),
+        Err(Ok(Error::CampaignNotActive))
+    );
+
+    let now = s.env.ledger().timestamp();
+    s.env.ledger().set_timestamp(now + 10 * DAY);
+    assert_eq!(s.client.claim_streamed(&id), 1_000);
+
+    // Still blocked until sponsor pool is returned.
+    assert_eq!(
+        s.client.try_archive_campaign(&id),
+        Err(Ok(Error::CampaignNotActive))
+    );
+
+    assert_eq!(s.client.return_sponsor_pool(&sponsor, &id), 1_000_000);
+    s.client.archive_campaign(&id);
+    assert_eq!(
+        s.client.try_get_campaign(&id),
+        Err(Ok(Error::CampaignNotFound))
+    );
+}
