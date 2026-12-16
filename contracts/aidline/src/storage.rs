@@ -6,15 +6,30 @@ use crate::types::{
     Stream, VerifierBond, VerifierStats,
 };
 
+/// Average Stellar Mainnet ledger close rate (~5 seconds per ledger):
+/// 86,400 seconds/day / 5 seconds/ledger = 17,280 ledgers/day.
 const DAY_IN_LEDGERS: u32 = 17_280;
 /// Ledger close time `DAY_IN_LEDGERS` assumes. Real ledgers close slightly
 /// slower, so converting seconds with it overestimates the ledgers needed and
 /// errs on the side of keeping data alive longer.
 const LEDGER_SECONDS: u64 = 86_400 / DAY_IN_LEDGERS as u64;
+/// Instance storage renewal target: 30 days (~518,400 ledgers).
 pub(crate) const INSTANCE_BUMP: u32 = 30 * DAY_IN_LEDGERS;
-pub(crate) const INSTANCE_THRESHOLD: u32 = INSTANCE_BUMP - DAY_IN_LEDGERS;
+/// Instance storage renewal threshold: 15 days (~259,200 ledgers), giving a
+/// 15-day renewal buffer so active contracts extend TTL without redundant no-ops.
+pub(crate) const INSTANCE_THRESHOLD: u32 = 15 * DAY_IN_LEDGERS;
+/// Persistent storage renewal target: 120 days (~2,073,600 ledgers).
 pub(crate) const PERSISTENT_BUMP: u32 = 120 * DAY_IN_LEDGERS;
-pub(crate) const PERSISTENT_THRESHOLD: u32 = PERSISTENT_BUMP - 7 * DAY_IN_LEDGERS;
+/// Persistent storage renewal threshold: 60 days (~1,036,800 ledgers), providing
+/// a 60-day safety window before expiry while avoiding premature host bumps.
+pub(crate) const PERSISTENT_THRESHOLD: u32 = 60 * DAY_IN_LEDGERS;
+/// Extra buffer past a campaign's deadline when pinning due dates via `bump_until`.
+const DUE_DATE_GRACE_LEDGERS: u32 = 7 * DAY_IN_LEDGERS;
+
+const _: () = {
+    assert!(INSTANCE_THRESHOLD > 0 && INSTANCE_THRESHOLD < INSTANCE_BUMP);
+    assert!(PERSISTENT_THRESHOLD > 0 && PERSISTENT_THRESHOLD < PERSISTENT_BUMP);
+};
 
 pub fn bump_instance(env: &Env) {
     env.storage()
@@ -46,7 +61,7 @@ fn ledgers_until(env: &Env, timestamp: u64) -> u32 {
 /// is capped at the network's maximum TTL. Repeated calls before `timestamp`
 /// do nothing, because the entry already expires at the same ledger.
 fn bump_until(env: &Env, key: &DataKey, timestamp: u64) {
-    let grace = PERSISTENT_BUMP - PERSISTENT_THRESHOLD;
+    let grace = DUE_DATE_GRACE_LEDGERS;
     let extend_to = ledgers_until(env, timestamp)
         .saturating_add(grace)
         .max(PERSISTENT_BUMP)
@@ -259,6 +274,7 @@ pub fn bump_campaign_ttl(env: &Env, id: u64) -> Result<(), Error> {
         DataKey::Beneficiaries(id),
         DataKey::MilestoneStreamDays(id),
         DataKey::CampaignDonors(id),
+        DataKey::CampaignSponsors(id),
         DataKey::CampaignPledges(id),
         DataKey::CampaignStart(id),
         DataKey::SlashedRecovery(id),
@@ -347,7 +363,7 @@ pub fn contribution(env: &Env, id: u64, donor: &Address) -> i128 {
 
 pub fn set_contribution(env: &Env, id: u64, donor: &Address, amount: i128) {
     let key = DataKey::Contribution(id, donor.clone());
-    if amount == 0 {
+    if amount <= 0 {
         env.storage().persistent().remove(&key);
     } else {
         env.storage().persistent().set(&key, &amount);
@@ -419,8 +435,12 @@ pub fn slashed_recovery(env: &Env, id: u64) -> i128 {
 
 pub fn set_slashed_recovery(env: &Env, id: u64, amount: i128) {
     let key = DataKey::SlashedRecovery(id);
-    env.storage().persistent().set(&key, &amount);
-    bump(env, &key);
+    if amount <= 0 {
+        env.storage().persistent().remove(&key);
+    } else {
+        env.storage().persistent().set(&key, &amount);
+        bump(env, &key);
+    }
 }
 
 pub fn campaign_donors(env: &Env, campaign_id: u64) -> Vec<Address> {
@@ -465,6 +485,49 @@ pub fn save_sponsor_pool(env: &Env, pool: &SponsorPool) {
 pub fn remove_sponsor_pool(env: &Env, campaign_id: u64, sponsor: &Address) {
     let key = DataKey::SponsorPool(campaign_id, sponsor.clone());
     env.storage().persistent().remove(&key);
+}
+
+pub fn campaign_sponsors(env: &Env, campaign_id: u64) -> Vec<Address> {
+    let key = DataKey::CampaignSponsors(campaign_id);
+    if let Some(sponsors) = env.storage().persistent().get(&key) {
+        bump(env, &key);
+        sponsors
+    } else {
+        Vec::new(env)
+    }
+}
+
+pub fn add_campaign_sponsor(env: &Env, campaign_id: u64, sponsor: &Address) {
+    let key = DataKey::CampaignSponsors(campaign_id);
+    let mut sponsors: Vec<Address> = env
+        .storage()
+        .persistent()
+        .get(&key)
+        .unwrap_or_else(|| Vec::new(env));
+    if !sponsors.contains(sponsor) {
+        sponsors.push_back(sponsor.clone());
+        env.storage().persistent().set(&key, &sponsors);
+        bump(env, &key);
+    }
+}
+
+pub fn remove_campaign_sponsor(env: &Env, campaign_id: u64, sponsor: &Address) {
+    let key = DataKey::CampaignSponsors(campaign_id);
+    let Some(sponsors): Option<Vec<Address>> = env.storage().persistent().get(&key) else {
+        return;
+    };
+    let mut remaining = Vec::new(env);
+    for addr in sponsors.iter() {
+        if addr != *sponsor {
+            remaining.push_back(addr);
+        }
+    }
+    if remaining.is_empty() {
+        env.storage().persistent().remove(&key);
+    } else {
+        env.storage().persistent().set(&key, &remaining);
+        bump(env, &key);
+    }
 }
 
 // ─── Issue #29: Verifier bond storage ────────────────────────────────────────
@@ -727,6 +790,59 @@ pub fn cleanup_unfunded_campaign(env: &Env, campaign_id: u64) {
     env.storage()
         .persistent()
         .remove(&DataKey::CampaignStart(campaign_id));
+}
+
+/// Removes the campaign record and all associated persistent entries when archiving
+/// a finalized campaign.
+pub fn remove_campaign_state(env: &Env, campaign: &Campaign) {
+    let id = campaign.id;
+    let persistent = env.storage().persistent();
+
+    let donors: Vec<Address> = persistent
+        .get(&DataKey::CampaignDonors(id))
+        .unwrap_or_else(|| Vec::new(env));
+    let sponsors: Vec<Address> = persistent
+        .get(&DataKey::CampaignSponsors(id))
+        .unwrap_or_else(|| Vec::new(env));
+    let max_nonce: u32 = persistent.get(&DataKey::ProposalNonce(id)).unwrap_or(0);
+
+    for donor in donors.iter() {
+        persistent.remove(&DataKey::Contribution(id, donor.clone()));
+        persistent.remove(&DataKey::UnmatchedDonation(id, donor.clone()));
+        persistent.remove(&DataKey::CancelVote(id, donor.clone()));
+        for nonce in 1..=max_nonce {
+            persistent.remove(&DataKey::BlockVote(id, nonce, donor.clone()));
+        }
+    }
+
+    for sponsor in sponsors.iter() {
+        persistent.remove(&DataKey::SponsorPool(id, sponsor));
+    }
+
+    for index in 0..campaign.milestones.len() {
+        persistent.remove(&DataKey::MilestoneApprovals(id, index));
+        persistent.remove(&DataKey::MilestoneApprovalProofs(id, index));
+        persistent.remove(&DataKey::Stream(id, index));
+    }
+
+    for key in [
+        DataKey::Campaign(id),
+        DataKey::MilestoneDueDates(id),
+        DataKey::Beneficiaries(id),
+        DataKey::MilestoneStreamDays(id),
+        DataKey::CampaignDonors(id),
+        DataKey::CampaignSponsors(id),
+        DataKey::CampaignPledges(id),
+        DataKey::CampaignStart(id),
+        DataKey::SlashedRecovery(id),
+        DataKey::CancelVoteTotal(id),
+        DataKey::ChallengeWindow(id),
+        DataKey::PendingApproval(id),
+        DataKey::ProposalNonce(id),
+        DataKey::StretchCount(id),
+    ] {
+        persistent.remove(&key);
+    }
 }
 
 // ─── Issue #9: Milestone approvals storage ───────────────────────────────────

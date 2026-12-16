@@ -328,4 +328,6 @@ pub enum DataKey {
     SchemaVersion,
     // Issue #119: per-verifier track record
     VerifierStats(Address),
+    /// Sponsors that deposited a matching pool for `campaign_id`.
+    CampaignSponsors(u64),
 }

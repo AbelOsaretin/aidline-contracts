@@ -851,3 +851,15 @@ impl ActionExecuted {
             .publish((symbol_short!("tl_exec"), self.action_id), ());
     }
 }
+
+/// Emitted when a settled campaign's persistent state is pruned via archival.
+pub struct CampaignArchived {
+    pub campaign_id: u64,
+}
+
+impl CampaignArchived {
+    pub fn publish(&self, env: &Env) {
+        env.events()
+            .publish((symbol_short!("archived"), self.campaign_id), ());
+    }
+}

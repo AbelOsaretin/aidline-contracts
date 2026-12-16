@@ -94,7 +94,7 @@ fn reads_of_verifier_contribution_and_allowlist_extend_their_entries() {
 
     s.env
         .ledger()
-        .set_sequence_number(s.env.ledger().sequence() + 10 * 17_280);
+        .set_sequence_number(s.env.ledger().sequence() + 65 * 17_280);
 
     let verifier_key = DataKey::Verifier(s.verifier.clone());
     let contribution_key = DataKey::Contribution(id, donor.clone());
@@ -121,7 +121,7 @@ fn is_verifier_extends_ttl_to_persistent_bump_and_ignores_unknown() {
 
     s.env
         .ledger()
-        .set_sequence_number(s.env.ledger().sequence() + 10 * 17_280);
+        .set_sequence_number(s.env.ledger().sequence() + 65 * 17_280);
 
     let verifier_key = DataKey::Verifier(s.verifier.clone());
     let unknown_key = DataKey::Verifier(unknown.clone());
@@ -204,7 +204,7 @@ fn campaign_calls_extend_the_instance_entry() {
 
     s.env
         .ledger()
-        .set_sequence_number(s.env.ledger().sequence() + 5 * 17_280);
+        .set_sequence_number(s.env.ledger().sequence() + 16 * 17_280);
     let before = s
         .env
         .as_contract(&s.client.address, || s.env.storage().instance().get_ttl());
@@ -231,7 +231,7 @@ fn instance_ttl(s: &Setup) -> u32 {
 fn age_instance(s: &Setup) {
     s.env
         .ledger()
-        .set_sequence_number(s.env.ledger().sequence() + 2 * DAY_IN_LEDGERS);
+        .set_sequence_number(s.env.ledger().sequence() + 16 * DAY_IN_LEDGERS);
     assert!(instance_ttl(s) < INSTANCE_THRESHOLD);
 }
 
@@ -251,10 +251,9 @@ fn state_changing_calls_extend_the_instance_entry() {
     let expiry = s.env.ledger().sequence() + 100 * DAY_IN_LEDGERS;
     s.token.approve(&pledger, &s.client.address, &200, &expiry);
     let pledge_id = s.client.create_pledge(&pledger, &id, &200);
-    let bonded = s.bonded_verifier(1_000, 100);
     let extra = Address::generate(&s.env);
 
-    let steps: [(&str, &dyn Fn()); 18] = [
+    let steps: [(&str, &dyn Fn()); 16] = [
         ("cancel_pledge", &|| {
             s.client.cancel_pledge(&pledger, &pledge_id)
         }),
@@ -277,12 +276,6 @@ fn state_changing_calls_extend_the_instance_entry() {
         }),
         ("remove_verifier", &|| {
             s.client.remove_verifier(&s.admin, &extra)
-        }),
-        ("deregister_verifier", &|| {
-            s.client.deregister_verifier(&bonded, &bonded)
-        }),
-        ("withdraw_bond", &|| {
-            s.client.withdraw_bond(&bonded);
         }),
         ("set_bond_requirement", &|| {
             s.client.set_bond_requirement(&0)
@@ -308,6 +301,18 @@ fn state_changing_calls_extend_the_instance_entry() {
             "{call} left the instance with {remaining} ledgers"
         );
     }
+
+    // Bonded verifier lifecycle (registered here so persistent bond stays within 120d TTL).
+    let bonded = s.bonded_verifier(1_000, 100);
+    age_instance(&s);
+    s.client.deregister_verifier(&bonded, &bonded);
+    assert!(
+        instance_ttl(&s) >= INSTANCE_THRESHOLD,
+        "deregister_verifier"
+    );
+    age_instance(&s);
+    s.client.withdraw_bond(&bonded);
+    assert!(instance_ttl(&s) >= INSTANCE_THRESHOLD, "withdraw_bond");
 
     // Admin hand-over last, since it changes who the admin is.
     age_instance(&s);
@@ -406,9 +411,20 @@ fn bump_campaign_ttl_is_permissionless_and_renews_the_campaign() {
     let donor = s.donor(1_000);
     s.client.donate(&donor, &id, &300);
 
+    // Keep instance alive across intermediate jumps so persistent entries cross
+    // the 60-day threshold while instance drops below its 15-day threshold.
     s.env
         .ledger()
-        .set_sequence_number(s.env.ledger().sequence() + ledgers(10));
+        .set_sequence_number(s.env.ledger().sequence() + ledgers(25));
+    s.client.set_platform_fee(&0);
+    s.env
+        .ledger()
+        .set_sequence_number(s.env.ledger().sequence() + ledgers(25));
+    s.client.set_platform_fee(&0);
+    s.env
+        .ledger()
+        .set_sequence_number(s.env.ledger().sequence() + ledgers(20));
+
     let campaign_key = DataKey::Campaign(id);
     let donors_key = DataKey::CampaignDonors(id);
     for key in [&campaign_key, &donors_key] {
@@ -421,7 +437,7 @@ fn bump_campaign_ttl_is_permissionless_and_renews_the_campaign() {
 
     assert_extended(&s, campaign_key);
     assert_extended(&s, donors_key);
-    assert!(ttl(&s, &DataKey::MilestoneDueDates(id)) > ledgers(190));
+    assert!(ttl(&s, &DataKey::MilestoneDueDates(id)) > ledgers(130));
     assert!(instance_ttl(&s) >= INSTANCE_THRESHOLD);
 }
 
@@ -447,4 +463,50 @@ fn repeated_bumps_keep_a_two_year_campaign_alive() {
         s.client.bump_campaign_ttl(&id);
     }
     assert_eq!(s.client.get_campaign(&id).id, id);
+}
+
+#[test]
+fn ttl_constants_match_protocol_thresholds_and_avoid_premature_bumps() {
+    use crate::storage::{INSTANCE_BUMP, PERSISTENT_BUMP};
+
+    assert_eq!(INSTANCE_BUMP, 30 * DAY_IN_LEDGERS);
+    assert_eq!(INSTANCE_THRESHOLD, 15 * DAY_IN_LEDGERS);
+    assert_eq!(PERSISTENT_BUMP, 120 * DAY_IN_LEDGERS);
+    assert_eq!(PERSISTENT_THRESHOLD, 60 * DAY_IN_LEDGERS);
+
+    let s = Setup::new();
+    let id = s.campaign();
+    let campaign_key = DataKey::Campaign(id);
+
+    // Above threshold: reading does not bump TTL unnecessarily.
+    s.env
+        .ledger()
+        .set_sequence_number(s.env.ledger().sequence() + ledgers(10));
+    let before_instance = instance_ttl(&s);
+    let before_campaign = ttl(&s, &campaign_key);
+    assert!(before_instance > INSTANCE_THRESHOLD);
+    assert!(before_campaign > PERSISTENT_THRESHOLD);
+
+    s.client.get_campaign(&id);
+    assert_eq!(instance_ttl(&s), before_instance);
+    assert_eq!(ttl(&s, &campaign_key), before_campaign);
+
+    // Below threshold: reading triggers renewal back to full bump targets.
+    s.env
+        .ledger()
+        .set_sequence_number(s.env.ledger().sequence() + ledgers(10));
+    assert!(instance_ttl(&s) < INSTANCE_THRESHOLD);
+    s.client.get_campaign(&id);
+    assert_eq!(instance_ttl(&s), INSTANCE_BUMP);
+
+    s.env
+        .ledger()
+        .set_sequence_number(s.env.ledger().sequence() + ledgers(25));
+    s.client.set_platform_fee(&0);
+    s.env
+        .ledger()
+        .set_sequence_number(s.env.ledger().sequence() + ledgers(25));
+    assert!(ttl(&s, &campaign_key) < PERSISTENT_THRESHOLD);
+    s.client.get_campaign(&id);
+    assert_eq!(ttl(&s, &campaign_key), PERSISTENT_BUMP);
 }

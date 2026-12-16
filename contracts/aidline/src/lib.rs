@@ -31,11 +31,11 @@ pub use types::{
 
 use events::{
     ActionCancelled, ActionExecuted, ActionQueued, AdminAccepted, AdminChanged, AdminNominated,
-    AdminProposed, BeneficiaryPaid, BondSlashed, BondWithdrawn, CampaignCancelled,
-    CampaignCancelledWithReason, CampaignCreated, CancelVoteWithdrawn, CancelVoted, ContractPaused,
-    ContractUnpaused, ContractUpgraded, DeadlineExtended, Donated, EmergencyAdvanceReleased,
-    MatchingApplied, MetadataUpdated, Migrated, MilestoneApproved, MilestoneBlocked,
-    MilestoneFinalized, MilestoneProposed, MilestoneRejected, MilestoneReleased,
+    AdminProposed, BeneficiaryPaid, BondSlashed, BondWithdrawn, CampaignArchived,
+    CampaignCancelled, CampaignCancelledWithReason, CampaignCreated, CancelVoteWithdrawn,
+    CancelVoted, ContractPaused, ContractUnpaused, ContractUpgraded, DeadlineExtended, Donated,
+    EmergencyAdvanceReleased, MatchingApplied, MetadataUpdated, Migrated, MilestoneApproved,
+    MilestoneBlocked, MilestoneFinalized, MilestoneProposed, MilestoneRejected, MilestoneReleased,
     PlatformFeeUpdated, PledgeCancelled, PledgeCreated, PledgePulled, PledgeSettlement,
     PledgeSkipped, Refunded, RoleGranted, RoleRevoked, SlasherChanged, SponsorPoolDeposited,
     SponsorPoolReturned, StreamClaimed, TokenAllowlistUpdated, TreasuryUpdated, VerifierBondPosted,
@@ -1799,6 +1799,7 @@ impl Aidline {
             matched: 0,
         };
         storage::save_sponsor_pool(&env, &pool);
+        storage::add_campaign_sponsor(&env, campaign_id, &sponsor);
 
         SponsorPoolDeposited {
             campaign_id,
@@ -1896,6 +1897,7 @@ impl Aidline {
 
         let prev = storage::contribution(&env, campaign_id, &sponsor);
         storage::set_contribution(&env, campaign_id, &sponsor, prev + matched_amount);
+        storage::add_campaign_donor(&env, campaign_id, &sponsor);
 
         MatchingApplied {
             campaign_id,
@@ -1942,6 +1944,7 @@ impl Aidline {
 
         let remaining = pool.remaining;
         storage::remove_sponsor_pool(&env, campaign_id, &sponsor);
+        storage::remove_campaign_sponsor(&env, campaign_id, &sponsor);
 
         if remaining > 0 {
             token::Client::new(&env, &campaign.token).transfer(
@@ -2606,6 +2609,7 @@ impl Aidline {
         campaign.last_approval_time = env.ledger().timestamp();
         if campaign.milestones_released == campaign.milestones.len() {
             campaign.status = CampaignStatus::Completed;
+            storage::remove_milestone_due_dates(env, campaign_id);
             Self::close_verifier_assignments(env, &campaign.verifiers);
             Self::bump_all_verifiers(env, &campaign.verifiers, |s| s.campaigns_completed += 1);
         }
@@ -2681,6 +2685,63 @@ impl Aidline {
             reason_uri,
         }
         .publish(&env);
+        Ok(())
+    }
+
+    /// Prunes a finalized campaign and its associated persistent storage keys
+    /// while leaving immutable event logs intact for indexers.
+    ///
+    /// Anyone may call this once the campaign is either `Completed` or
+    /// `Cancelled` with all donor refunds claimed, all vested streamed payouts
+    /// claimed, and all sponsor pool balances settled. Emits [`CampaignArchived`].
+    ///
+    /// # Errors
+    /// - [`Error::MigrationPending`]: contract storage migration is pending.
+    /// - [`Error::CampaignNotFound`]: no campaign with `campaign_id` exists.
+    /// - [`Error::CampaignNotActive`]: campaign is still `Active` or still has
+    ///   unclaimed refunds, unclaimed streams, or unreturned sponsor pool funds.
+    pub fn archive_campaign(env: Env, campaign_id: u64) -> Result<(), Error> {
+        Self::ensure_current_schema(&env)?;
+        let campaign = storage::campaign(&env, campaign_id)?;
+
+        match campaign.status {
+            CampaignStatus::Active | CampaignStatus::Expired => {
+                return Err(Error::CampaignNotActive);
+            }
+            CampaignStatus::Completed => {}
+            CampaignStatus::Cancelled => {
+                let refund_pool = campaign.raised - campaign.released
+                    + storage::slashed_recovery(&env, campaign_id);
+                if refund_pool > 0 {
+                    let donors = storage::campaign_donors(&env, campaign_id);
+                    for donor in donors.iter() {
+                        if storage::contribution(&env, campaign_id, &donor) > 0 {
+                            return Err(Error::CampaignNotActive);
+                        }
+                    }
+                }
+            }
+        }
+
+        for index in 0..campaign.milestones_released {
+            if let Some(stream) = storage::stream(&env, campaign_id, index)
+                && stream.claimed < stream.total
+            {
+                return Err(Error::CampaignNotActive);
+            }
+        }
+
+        for sponsor in storage::campaign_sponsors(&env, campaign_id).iter() {
+            if let Some(pool) = storage::sponsor_pool(&env, campaign_id, &sponsor)
+                && pool.remaining > 0
+            {
+                return Err(Error::CampaignNotActive);
+            }
+        }
+
+        storage::remove_campaign_state(&env, &campaign);
+
+        CampaignArchived { campaign_id }.publish(&env);
         Ok(())
     }
 
@@ -2779,6 +2840,8 @@ impl Aidline {
         let amount = numerator / campaign.raised;
 
         storage::set_contribution(env, campaign_id, donor, 0);
+        storage::set_unmatched_donation(env, campaign_id, donor, 0);
+        storage::set_cancel_vote(env, campaign_id, donor, 0);
         Ok((campaign, amount))
     }
 
@@ -3328,6 +3391,7 @@ impl Aidline {
         if campaign.raised == 0 {
             storage::cleanup_unfunded_campaign(env, campaign.id);
         } else {
+            storage::remove_milestone_due_dates(env, campaign.id);
             Self::settle_streams(env, campaign);
         }
         storage::save_campaign(env, campaign);
@@ -3428,6 +3492,7 @@ impl Aidline {
         }
 
         campaign.status = CampaignStatus::Cancelled;
+        storage::remove_milestone_due_dates(env, campaign.id);
         Self::settle_streams(env, campaign);
         storage::save_campaign(env, campaign);
         Self::close_verifier_assignments(env, &campaign.verifiers);
