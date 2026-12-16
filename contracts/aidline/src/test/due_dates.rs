@@ -237,3 +237,141 @@ fn create_campaign_with_due_dates_rejects_due_dates_exceeding_deadline() {
     assert_eq!(s.client.campaign_count(), count_before + 1);
     assert_eq!(s.client.milestone_due_dates(&res), exact_deadline_dates);
 }
+
+#[test]
+fn completing_campaign_removes_milestone_due_dates_storage() {
+    use crate::storage;
+    use crate::types::DataKey;
+
+    let s = Setup::new();
+    let now = s.env.ledger().timestamp();
+    let deadline = now + 30 * DAY;
+    let due_dates = vec![&s.env, now + 10 * DAY, now + 20 * DAY];
+    let milestones = vec![&s.env, 300, 700];
+
+    let id = s.client.create_campaign_with_due_dates(
+        &s.creator,
+        &s.beneficiary,
+        &s.verifier,
+        &s.token.address,
+        &CampaignKind::Emergency,
+        &String::from_str(&s.env, "ipfs://complete-due-cleanup"),
+        &deadline,
+        &milestones,
+        &due_dates,
+    );
+
+    let donor = s.donor(1_000);
+    s.client.donate(&donor, &id, &1_000);
+
+    // First milestone keeps due dates alive for the remaining milestone.
+    s.client.approve_milestone(&id, &s.proof());
+    let still_present = s.env.as_contract(&s.client.address, || {
+        s.env
+            .storage()
+            .persistent()
+            .has(&DataKey::MilestoneDueDates(id))
+    });
+    assert!(still_present);
+
+    // Completing the final milestone removes due dates from persistent storage.
+    s.client.approve_milestone(&id, &s.proof());
+    assert_eq!(s.client.get_campaign(&id).status, CampaignStatus::Completed);
+
+    let (has_key, stored_due_dates) = s.env.as_contract(&s.client.address, || {
+        (
+            s.env
+                .storage()
+                .persistent()
+                .has(&DataKey::MilestoneDueDates(id)),
+            storage::milestone_due_dates(&s.env, id, deadline),
+        )
+    });
+    assert!(!has_key);
+    assert!(stored_due_dates.is_none());
+    assert!(s.client.milestone_due_dates(&id).is_empty());
+}
+
+#[test]
+fn cancelling_funded_campaign_removes_milestone_due_dates_storage() {
+    use crate::storage;
+    use crate::types::DataKey;
+
+    let s = Setup::new();
+    let now = s.env.ledger().timestamp();
+    let deadline = now + 30 * DAY;
+    let due_dates = vec![&s.env, now + 10 * DAY, now + 20 * DAY];
+    let milestones = vec![&s.env, 300, 700];
+
+    let id = s.client.create_campaign_with_due_dates(
+        &s.creator,
+        &s.beneficiary,
+        &s.verifier,
+        &s.token.address,
+        &CampaignKind::Climate,
+        &String::from_str(&s.env, "ipfs://cancel-due-cleanup"),
+        &deadline,
+        &milestones,
+        &due_dates,
+    );
+
+    let donor = s.donor(1_000);
+    s.client.donate(&donor, &id, &500);
+
+    s.client.cancel_campaign(&s.creator, &id);
+    assert_eq!(s.client.get_campaign(&id).status, CampaignStatus::Cancelled);
+
+    let (has_key, stored_due_dates) = s.env.as_contract(&s.client.address, || {
+        (
+            s.env
+                .storage()
+                .persistent()
+                .has(&DataKey::MilestoneDueDates(id)),
+            storage::milestone_due_dates(&s.env, id, deadline),
+        )
+    });
+    assert!(!has_key);
+    assert!(stored_due_dates.is_none());
+    assert!(s.client.milestone_due_dates(&id).is_empty());
+
+    // Donor refunds remain unaffected after due-date cleanup.
+    assert_eq!(s.client.refund(&donor, &id), 500);
+}
+
+#[test]
+fn vote_cancel_removes_milestone_due_dates_storage() {
+    use crate::{STALL_PERIOD, types::DataKey};
+
+    let s = Setup::new();
+    let now = s.env.ledger().timestamp();
+    let deadline = now + 30 * DAY;
+    let due_dates = vec![&s.env, now + 20 * DAY, now + 25 * DAY];
+    let milestones = vec![&s.env, 300, 700];
+
+    let id = s.client.create_campaign_with_due_dates(
+        &s.creator,
+        &s.beneficiary,
+        &s.verifier,
+        &s.token.address,
+        &CampaignKind::Climate,
+        &String::from_str(&s.env, "ipfs://vote-cancel-due-cleanup"),
+        &deadline,
+        &milestones,
+        &due_dates,
+    );
+
+    let donor = s.donor(1_000);
+    s.client.donate(&donor, &id, &600);
+    s.env.ledger().set_timestamp(now + STALL_PERIOD);
+
+    assert!(s.client.vote_cancel(&donor, &id));
+    assert_eq!(s.client.get_campaign(&id).status, CampaignStatus::Cancelled);
+
+    let has_key = s.env.as_contract(&s.client.address, || {
+        s.env
+            .storage()
+            .persistent()
+            .has(&DataKey::MilestoneDueDates(id))
+    });
+    assert!(!has_key);
+}

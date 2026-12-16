@@ -2606,6 +2606,7 @@ impl Aidline {
         campaign.last_approval_time = env.ledger().timestamp();
         if campaign.milestones_released == campaign.milestones.len() {
             campaign.status = CampaignStatus::Completed;
+            storage::remove_milestone_due_dates(env, campaign_id);
             Self::close_verifier_assignments(env, &campaign.verifiers);
             Self::bump_all_verifiers(env, &campaign.verifiers, |s| s.campaigns_completed += 1);
         }
@@ -3328,6 +3329,7 @@ impl Aidline {
         if campaign.raised == 0 {
             storage::cleanup_unfunded_campaign(env, campaign.id);
         } else {
+            storage::remove_milestone_due_dates(env, campaign.id);
             Self::settle_streams(env, campaign);
         }
         storage::save_campaign(env, campaign);
@@ -3428,6 +3430,7 @@ impl Aidline {
         }
 
         campaign.status = CampaignStatus::Cancelled;
+        storage::remove_milestone_due_dates(env, campaign.id);
         Self::settle_streams(env, campaign);
         storage::save_campaign(env, campaign);
         Self::close_verifier_assignments(env, &campaign.verifiers);
