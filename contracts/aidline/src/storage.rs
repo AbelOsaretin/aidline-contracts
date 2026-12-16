@@ -348,7 +348,7 @@ pub fn contribution(env: &Env, id: u64, donor: &Address) -> i128 {
 
 pub fn set_contribution(env: &Env, id: u64, donor: &Address, amount: i128) {
     let key = DataKey::Contribution(id, donor.clone());
-    if amount == 0 {
+    if amount <= 0 {
         env.storage().persistent().remove(&key);
     } else {
         env.storage().persistent().set(&key, &amount);
@@ -420,8 +420,12 @@ pub fn slashed_recovery(env: &Env, id: u64) -> i128 {
 
 pub fn set_slashed_recovery(env: &Env, id: u64, amount: i128) {
     let key = DataKey::SlashedRecovery(id);
-    env.storage().persistent().set(&key, &amount);
-    bump(env, &key);
+    if amount <= 0 {
+        env.storage().persistent().remove(&key);
+    } else {
+        env.storage().persistent().set(&key, &amount);
+        bump(env, &key);
+    }
 }
 
 pub fn campaign_donors(env: &Env, campaign_id: u64) -> Vec<Address> {

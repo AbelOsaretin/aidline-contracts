@@ -2840,6 +2840,8 @@ impl Aidline {
         let amount = numerator / campaign.raised;
 
         storage::set_contribution(env, campaign_id, donor, 0);
+        storage::set_unmatched_donation(env, campaign_id, donor, 0);
+        storage::set_cancel_vote(env, campaign_id, donor, 0);
         Ok((campaign, amount))
     }
 

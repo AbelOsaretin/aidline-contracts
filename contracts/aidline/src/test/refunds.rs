@@ -181,3 +181,79 @@ fn missing_campaign_errors() {
         Err(Ok(Error::CampaignNotFound))
     );
 }
+
+#[test]
+fn refund_removes_contribution_and_donor_keys_from_persistent_storage() {
+    use crate::types::DataKey;
+
+    let s = Setup::new();
+    let id = s.campaign();
+    let donor = s.donor(1_000);
+    s.client.donate(&donor, &id, &600);
+    s.client.vote_cancel(&donor, &id);
+
+    let contrib_key = DataKey::Contribution(id, donor.clone());
+    let unmatched_key = DataKey::UnmatchedDonation(id, donor.clone());
+    let vote_key = DataKey::CancelVote(id, donor.clone());
+
+    let (had_contrib, had_unmatched, had_vote) = s.env.as_contract(&s.client.address, || {
+        let p = s.env.storage().persistent();
+        (p.has(&contrib_key), p.has(&unmatched_key), p.has(&vote_key))
+    });
+    assert!(had_contrib);
+    assert!(had_unmatched);
+    assert!(had_vote);
+
+    s.client.cancel_campaign(&s.creator, &id);
+    assert_eq!(s.client.refund(&donor, &id), 600);
+    assert_eq!(s.client.contribution_of(&id, &donor), 0);
+
+    let (has_contrib, has_unmatched, has_vote) = s.env.as_contract(&s.client.address, || {
+        let p = s.env.storage().persistent();
+        (p.has(&contrib_key), p.has(&unmatched_key), p.has(&vote_key))
+    });
+    assert!(!has_contrib);
+    assert!(!has_unmatched);
+    assert!(!has_vote);
+
+    // Querying contribution_of after removal stays 0 and does not recreate the key.
+    assert_eq!(s.client.contribution_of(&id, &donor), 0);
+    let recreated = s.env.as_contract(&s.client.address, || {
+        s.env.storage().persistent().has(&contrib_key)
+    });
+    assert!(!recreated);
+}
+
+#[test]
+fn refund_for_and_rollover_remove_source_contribution_storage_keys() {
+    use crate::types::DataKey;
+
+    let s = Setup::new();
+    let id_a = s.campaign();
+    let id_b = s.campaign();
+    let donor_a = s.donor(500);
+    let donor_b = s.donor(500);
+
+    s.client.donate(&donor_a, &id_a, &400);
+    s.client.donate(&donor_b, &id_a, &400);
+    s.client.cancel_campaign(&s.creator, &id_a);
+
+    assert_eq!(s.client.refund_for(&donor_a, &id_a), 400);
+    assert_eq!(s.client.rollover_refund(&donor_b, &id_a, &id_b), 400);
+
+    assert_eq!(s.client.contribution_of(&id_a, &donor_a), 0);
+    assert_eq!(s.client.contribution_of(&id_a, &donor_b), 0);
+    assert_eq!(s.client.contribution_of(&id_b, &donor_b), 400);
+
+    let (has_a, has_b_src, has_b_dst) = s.env.as_contract(&s.client.address, || {
+        let p = s.env.storage().persistent();
+        (
+            p.has(&DataKey::Contribution(id_a, donor_a.clone())),
+            p.has(&DataKey::Contribution(id_a, donor_b.clone())),
+            p.has(&DataKey::Contribution(id_b, donor_b.clone())),
+        )
+    });
+    assert!(!has_a);
+    assert!(!has_b_src);
+    assert!(has_b_dst);
+}
