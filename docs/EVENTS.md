@@ -40,7 +40,7 @@ The backend indexer and off-chain analytics listen to these events to reconstruc
 | `ContractUnpaused` | `unpaused` | `(symbol, admin)` | `()` (empty) | `unpause` |
 | `ContractUpgraded` | `upgraded` | `(symbol,)` | `new_wasm_hash` | `upgrade` |
 | `MetadataUpdated` | `meta_upd` | `(symbol, campaign_id)` | `new_metadata_uri` | `update_metadata` |
-| `DeadlineExtended` | `dl_ext` | `(symbol, campaign_id)` | `(old_deadline, new_deadline)` | `extend_deadline`, `extend_deadline_by` |
+| `CampaignExtended` | `cmp_ext` | `(symbol, campaign_id)` | `(old_deadline, new_deadline)` | `extend_deadline`, `extend_deadline_by` |
 | `RoleGranted` | `role_grnt` | `(symbol, role)` | `account` | `grant_role` |
 | `RoleRevoked` | `role_rvk` | `(symbol, role)` | `account` | `revoke_role` |
 
@@ -342,13 +342,13 @@ Emitted when the campaign creator updates the metadata URI before donations begi
 - **Data**: `new_metadata_uri: String`
 - **Emitted by**: `update_metadata`
 
-### 30. `DeadlineExtended`
+### 30. `CampaignExtended`
 Emitted when the campaign creator grants a one-time deadline extension.
 - **Fields in code**:
   1. `campaign_id: u64`
   2. `old_deadline: u64`
   3. `new_deadline: u64`
-- **Topics**: `(symbol_short!("dl_ext"), campaign_id: u64)`
+- **Topics**: `(symbol_short!("cmp_ext"), campaign_id: u64)`
 - **Data**: `(old_deadline: u64, new_deadline: u64)`
 - **Emitted by**: `extend_deadline`, `extend_deadline_by`
 

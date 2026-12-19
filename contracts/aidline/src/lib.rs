@@ -33,8 +33,8 @@ use events::{
     ActionCancelled, ActionExecuted, ActionQueued, AdminAccepted, AdminChanged, AdminNominated,
     AdminProposed, BeneficiaryPaid, BondRequirementUpdated, BondSlashed, BondWithdrawn,
     CampaignArchived, CampaignCancelled, CampaignCancelledWithReason, CampaignCreated,
-    CancelVoteWithdrawn, CancelVoted, ContractPaused, ContractUnpaused, ContractUpgraded,
-    DeadlineExtended, Donated, EmergencyAdvanceReleased, MatchingApplied, MetadataUpdated,
+    CampaignExtended, CancelVoteWithdrawn, CancelVoted, ContractPaused, ContractUnpaused,
+    ContractUpgraded, Donated, EmergencyAdvanceReleased, MatchingApplied, MetadataUpdated,
     Migrated, MilestoneApproved, MilestoneBlocked, MilestoneFinalized, MilestoneProposed,
     MilestoneRejected, MilestoneReleased, PlatformFeeUpdated, PledgeCancelled, PledgeCreated,
     PledgePulled, PledgeSettlement, PledgeSkipped, Refunded, RoleGranted, RoleRevoked,
@@ -1595,7 +1595,7 @@ impl Aidline {
     /// Only the campaign's creator may call this. An extension can be
     /// granted at most once per campaign, and only while the campaign is
     /// active and before the current deadline has elapsed. Emits
-    /// [`DeadlineExtended`].
+    /// [`CampaignExtended`].
     ///
     /// # Errors
     /// - [`Error::MigrationPending`]: contract storage migration is pending.
@@ -1621,7 +1621,7 @@ impl Aidline {
     /// Only the campaign's creator may call this. An extension can be
     /// granted at most once per campaign, and only while the campaign is
     /// active and before the current deadline has elapsed. Emits
-    /// [`DeadlineExtended`].
+    /// [`CampaignExtended`].
     ///
     /// # Errors
     /// - [`Error::MigrationPending`]: contract storage migration is pending.
@@ -1668,7 +1668,7 @@ impl Aidline {
         storage::save_campaign(env, &campaign);
         storage::extend_milestone_due_dates_ttl(env, campaign_id, new_deadline);
 
-        DeadlineExtended {
+        CampaignExtended {
             campaign_id,
             old_deadline,
             new_deadline,

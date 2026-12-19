@@ -149,10 +149,10 @@ fn test_events_emitted() {
         },
     );
 
-    // DeadlineExtended (`dl_ext`)
+    // CampaignExtended (`cmp_ext`)
     let extended_deadline = s.env.ledger().timestamp() + 40 * DAY;
     s.client.extend_deadline(&id, &extended_deadline);
-    assert_event_topic(&s, symbol_short!("dl_ext"));
+    assert_event_topic(&s, symbol_short!("cmp_ext"));
 
     // CampaignCancelled (`canceled`), Refunded (`refunded`), CampaignArchived (`archived`)
     let id2 = s.client.create_campaign(
