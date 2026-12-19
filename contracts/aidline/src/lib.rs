@@ -31,15 +31,16 @@ pub use types::{
 
 use events::{
     ActionCancelled, ActionExecuted, ActionQueued, AdminAccepted, AdminChanged, AdminNominated,
-    AdminProposed, BeneficiaryPaid, BondSlashed, BondWithdrawn, CampaignArchived,
-    CampaignCancelled, CampaignCancelledWithReason, CampaignCreated, CancelVoteWithdrawn,
-    CancelVoted, ContractPaused, ContractUnpaused, ContractUpgraded, DeadlineExtended, Donated,
-    EmergencyAdvanceReleased, MatchingApplied, MetadataUpdated, Migrated, MilestoneApproved,
-    MilestoneBlocked, MilestoneFinalized, MilestoneProposed, MilestoneRejected, MilestoneReleased,
-    PlatformFeeUpdated, PledgeCancelled, PledgeCreated, PledgePulled, PledgeSettlement,
-    PledgeSkipped, Refunded, RoleGranted, RoleRevoked, SlasherChanged, SponsorPoolDeposited,
-    SponsorPoolReturned, StreamClaimed, TokenAllowlistUpdated, TreasuryUpdated, VerifierBondPosted,
-    VerifierDeregistered, VerifierProfileUpdated, VerifierReassigned, VerifierUpdated,
+    AdminProposed, BeneficiaryPaid, BondRequirementUpdated, BondSlashed, BondWithdrawn,
+    CampaignArchived, CampaignCancelled, CampaignCancelledWithReason, CampaignCreated,
+    CancelVoteWithdrawn, CancelVoted, ContractPaused, ContractUnpaused, ContractUpgraded,
+    DeadlineExtended, Donated, EmergencyAdvanceReleased, MatchingApplied, MetadataUpdated,
+    Migrated, MilestoneApproved, MilestoneBlocked, MilestoneFinalized, MilestoneProposed,
+    MilestoneRejected, MilestoneReleased, PlatformFeeUpdated, PledgeCancelled, PledgeCreated,
+    PledgePulled, PledgeSettlement, PledgeSkipped, Refunded, RoleGranted, RoleRevoked,
+    SlasherChanged, SponsorPoolDeposited, SponsorPoolReturned, StreamClaimed,
+    TokenAllowlistUpdated, TreasuryUpdated, VerifierBondPosted, VerifierDeregistered,
+    VerifierProfileUpdated, VerifierReassigned, VerifierUpdated,
 };
 
 const MAX_MILESTONES: u32 = 20;
@@ -537,7 +538,7 @@ impl Aidline {
     /// [`register_with_bond`].
     ///
     /// Only the admin may call this. Setting `amount` to `0` disables the bond
-    /// requirement.
+    /// requirement. Emits [`BondRequirementUpdated`].
     ///
     /// # Errors
     /// - [`Error::Unauthorized`]: caller is not the admin.
@@ -545,10 +546,20 @@ impl Aidline {
     pub fn set_bond_requirement(env: Env, amount: i128) -> Result<(), Error> {
         storage::admin(&env).require_auth();
         storage::bump_instance(&env);
+        Self::set_bond_requirement_impl(&env, amount)
+    }
+
+    fn set_bond_requirement_impl(env: &Env, amount: i128) -> Result<(), Error> {
         if amount < 0 {
             return Err(Error::InvalidAmount);
         }
-        storage::set_bond_requirement(&env, amount);
+        let old_amount = storage::bond_requirement(env);
+        storage::set_bond_requirement(env, amount);
+        BondRequirementUpdated {
+            old_amount,
+            new_amount: amount,
+        }
+        .publish(env);
         Ok(())
     }
 
@@ -1155,6 +1166,8 @@ impl Aidline {
         CampaignCreated {
             campaign_id: id,
             creator,
+            beneficiary: campaign.beneficiary,
+            verifier: campaign.verifier,
             kind,
             goal,
             deadline,
@@ -2171,13 +2184,13 @@ impl Aidline {
         storage::set_cancel_vote_total(&env, campaign_id, total);
         CancelVoted {
             campaign_id,
-            donor,
+            donor: donor.clone(),
             weight,
             total,
         }
         .publish(&env);
 
-        Ok(Self::cancel_by_vote(&env, &mut campaign).is_ok())
+        Ok(Self::cancel_by_vote(&env, &mut campaign, Some(&donor)).is_ok())
     }
 
     /// Withdraws the donor's cancel vote while the campaign is still `Active`.
@@ -2223,7 +2236,7 @@ impl Aidline {
         if campaign.status != CampaignStatus::Active {
             return Err(Error::CampaignNotActive);
         }
-        Self::cancel_by_vote(&env, &mut campaign)
+        Self::cancel_by_vote(&env, &mut campaign, None)
     }
 
     /// Returns the total weight of cancel votes on `campaign_id`.
@@ -2449,7 +2462,8 @@ impl Aidline {
         .publish(&env);
 
         if rejection_reason == RejectionReason::FraudDetected {
-            Self::cancel_campaign_state(&env, &mut campaign, true);
+            let verifier = campaign.verifier.clone();
+            Self::cancel_campaign_state(&env, &mut campaign, Some(&verifier));
         }
 
         Ok(())
@@ -2683,7 +2697,7 @@ impl Aidline {
             return Err(Error::CampaignNotActive);
         }
 
-        Self::cancel_campaign_state(&env, &mut campaign, true);
+        Self::cancel_campaign_state(&env, &mut campaign, Some(&caller));
         Ok(())
     }
 
@@ -2715,7 +2729,7 @@ impl Aidline {
             return Err(Error::CampaignNotActive);
         }
 
-        Self::cancel_campaign_state(&env, &mut campaign, false);
+        Self::cancel_campaign_state(&env, &mut campaign, None);
 
         CampaignCancelledWithReason {
             campaign_id,
@@ -2855,7 +2869,7 @@ impl Aidline {
             if !Self::is_overdue(env, &campaign) {
                 return Err(Error::RefundNotAvailable);
             }
-            Self::cancel_campaign_state(env, &mut campaign, true);
+            Self::cancel_campaign_state(env, &mut campaign, Some(donor));
         } else if expired && Self::settle_streams(env, &mut campaign) {
             // A campaign that expired was never cancelled, so its streams are
             // settled the first time a refund is taken (Issue #117). Every
@@ -3101,10 +3115,7 @@ impl Aidline {
                 Self::slash_verifier_impl(env.clone(), verifier, campaign_id, slash_amount)?
             }
             TimelockedAction::SetBondRequirement(amount) => {
-                if amount < 0 {
-                    return Err(Error::InvalidAmount);
-                }
-                storage::set_bond_requirement(&env, amount);
+                Self::set_bond_requirement_impl(&env, amount)?
             }
             TimelockedAction::SetBondWithdrawDelay(delay) => {
                 if delay > MAX_BOND_WITHDRAW_DELAY {
@@ -3433,7 +3444,7 @@ impl Aidline {
 
     /// Transitions an active campaign to `Cancelled`, settles running streams,
     /// releases verifier active-campaign locks, and updates verifier cancellation stats.
-    fn cancel_campaign_state(env: &Env, campaign: &mut Campaign, emit_cancelled: bool) {
+    fn cancel_campaign_state(env: &Env, campaign: &mut Campaign, cancelled_by: Option<&Address>) {
         campaign.status = CampaignStatus::Cancelled;
         storage::set_campaign_status(env, campaign.id, campaign.status);
         if campaign.raised == 0 {
@@ -3445,9 +3456,10 @@ impl Aidline {
         storage::save_campaign(env, campaign);
         Self::close_verifier_assignments(env, &campaign.verifiers);
         Self::bump_all_verifiers(env, &campaign.verifiers, |s| s.campaigns_cancelled += 1);
-        if emit_cancelled {
+        if let Some(caller) = cancelled_by {
             CampaignCancelled {
                 campaign_id: campaign.id,
+                caller: caller.clone(),
             }
             .publish(env);
         }
@@ -3545,7 +3557,11 @@ impl Aidline {
 
     /// Cancels `campaign` if its cancel votes have reached the threshold after
     /// the stall period (Issue #114).
-    fn cancel_by_vote(env: &Env, campaign: &mut Campaign) -> Result<(), Error> {
+    fn cancel_by_vote(
+        env: &Env,
+        campaign: &mut Campaign,
+        cancelled_by: Option<&Address>,
+    ) -> Result<(), Error> {
         let base = campaign
             .last_approval_time
             .max(storage::campaign_start(env, campaign.id));
@@ -3563,8 +3579,12 @@ impl Aidline {
         Self::settle_streams(env, campaign);
         storage::save_campaign(env, campaign);
         Self::close_verifier_assignments(env, &campaign.verifiers);
+        let caller = cancelled_by
+            .cloned()
+            .unwrap_or_else(|| env.current_contract_address());
         CampaignCancelled {
             campaign_id: campaign.id,
+            caller,
         }
         .publish(env);
         Ok(())

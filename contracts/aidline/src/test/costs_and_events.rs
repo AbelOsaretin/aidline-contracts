@@ -1,4 +1,18 @@
 use super::*;
+use crate::{Beneficiary, Role, TIMELOCK_DELAY, TimelockedAction};
+use soroban_sdk::{Symbol, TryFromVal, Val, symbol_short, xdr::ContractEventBody};
+
+fn assert_event_topic(s: &Setup, expected: Symbol) {
+    let events = s.env.events().all().filter_by_contract(&s.client.address);
+    assert!(
+        events.events().iter().any(|ev| {
+            let ContractEventBody::V0(body) = &ev.body;
+            !body.topics.is_empty()
+                && Symbol::try_from_val(&s.env, &body.topics[0]) == Ok(expected.clone())
+        }),
+        "expected contract event topic was not emitted"
+    );
+}
 
 // ─── Issue #24 Tests: Resource Cost Measurements ──────────────────────────────
 
@@ -62,62 +76,374 @@ fn test_measure_resource_costs() {
 #[test]
 fn test_events_emitted() {
     let s = Setup::new();
-    let env = &s.env;
-    let donor = s.donor(1000);
+    let donor = s.donor(1_000);
 
-    // CampaignCreated event is emitted when creating a campaign.
-    // env.events().all() returns events from the most recent contract invocation.
+    // CampaignCreated (`created`)
     let id = s.campaign();
+    assert_event_topic(&s, symbol_short!("created"));
+    let created_events = s.env.events().all().filter_by_contract(&s.client.address);
+    let created_campaign = s.client.get_campaign(&id);
     assert!(
-        !env.events().all().events().is_empty(),
-        "CampaignCreated not emitted"
+        created_events.events().iter().any(|ev| {
+            let ContractEventBody::V0(body) = &ev.body;
+            if body.topics.len() != 2 {
+                return false;
+            }
+            let topic0 = Symbol::try_from_val(&s.env, &body.topics[0]);
+            let topic1 = Val::try_from_val(&s.env, &body.topics[1])
+                .ok()
+                .and_then(|v| u64::try_from_val(&s.env, &v).ok());
+            let data = Val::try_from_val(&s.env, &body.data).ok().and_then(|v| {
+                <(Address, Address, Address, CampaignKind, i128, u64, i128)>::try_from_val(
+                    &s.env, &v,
+                )
+                .ok()
+            });
+            topic0 == Ok(symbol_short!("created"))
+                && topic1 == Some(id)
+                && data
+                    == Some((
+                        s.creator.clone(),
+                        s.beneficiary.clone(),
+                        s.verifier.clone(),
+                        CampaignKind::Emergency,
+                        1_000,
+                        created_campaign.deadline,
+                        0,
+                    ))
+        }),
+        "expected CampaignCreated event with beneficiary and verifier payload"
     );
 
-    // Donated event is emitted on donation.
+    // MetadataUpdated (`meta_upd`) on unfunded campaign
+    s.client
+        .update_metadata(&id, &String::from_str(&s.env, "ipfs://updated-meta"));
+    assert_event_topic(&s, symbol_short!("meta_upd"));
+
+    // Donated (`donated`)
     s.client.donate(&donor, &id, &500);
-    assert!(
-        !env.events().all().events().is_empty(),
-        "Donated not emitted"
-    );
+    assert_event_topic(&s, symbol_short!("donated"));
 
-    // EmergencyAdvanceReleased event is emitted on fast track.
+    // EmergencyAdvanceReleased (`em_adv`)
     s.client.emergency_fast_track(&id);
-    assert!(
-        !env.events().all().events().is_empty(),
-        "EmergencyAdvanceReleased not emitted"
-    );
+    assert_event_topic(&s, symbol_short!("em_adv"));
 
-    // MilestoneReleased event is emitted on approve_milestone.
-    s.client.donate(&donor, &id, &500); // top up escrow
+    // MilestoneApproved (`approved`), PledgeSettlement (`pl_settl`), MilestoneReleased (`released`)
+    s.client.donate(&donor, &id, &500);
     s.client.approve_milestone(&id, &s.proof());
-    assert!(
-        !env.events().all().events().is_empty(),
-        "MilestoneReleased not emitted"
-    );
+    assert_event_topic(&s, symbol_short!("approved"));
+    assert_event_topic(&s, symbol_short!("pl_settl"));
+    assert_event_topic(&s, symbol_short!("released"));
 
-    // CampaignCancelled event is emitted on cancel.
+    // DeadlineExtended (`dl_ext`)
+    let extended_deadline = s.env.ledger().timestamp() + 40 * DAY;
+    s.client.extend_deadline(&id, &extended_deadline);
+    assert_event_topic(&s, symbol_short!("dl_ext"));
+
+    // CampaignCancelled (`canceled`), Refunded (`refunded`), CampaignArchived (`archived`)
     let id2 = s.client.create_campaign(
         &s.creator,
         &s.beneficiary,
         &s.verifier,
         &s.token.address,
         &CampaignKind::Climate,
-        &String::from_str(env, "ipfs://ev-cancel"),
-        &(env.ledger().timestamp() + 30 * DAY),
-        &vec![env, 500],
+        &String::from_str(&s.env, "ipfs://ev-cancel"),
+        &(s.env.ledger().timestamp() + 30 * DAY),
+        &vec![&s.env, 500],
     );
     let donor2 = s.donor(500);
     s.client.donate(&donor2, &id2, &100);
     s.client.cancel_campaign(&s.creator, &id2);
+    assert_event_topic(&s, symbol_short!("canceled"));
+    let cancel_events = s.env.events().all().filter_by_contract(&s.client.address);
     assert!(
-        !env.events().all().events().is_empty(),
-        "CampaignCancelled not emitted"
+        cancel_events.events().iter().any(|ev| {
+            let ContractEventBody::V0(body) = &ev.body;
+            if body.topics.len() != 2 {
+                return false;
+            }
+            let topic0 = Symbol::try_from_val(&s.env, &body.topics[0]);
+            let topic1 = Val::try_from_val(&s.env, &body.topics[1])
+                .ok()
+                .and_then(|v| u64::try_from_val(&s.env, &v).ok());
+            let data = Val::try_from_val(&s.env, &body.data)
+                .ok()
+                .and_then(|v| Address::try_from_val(&s.env, &v).ok());
+            topic0 == Ok(symbol_short!("canceled"))
+                && topic1 == Some(id2)
+                && data == Some(s.creator.clone())
+        }),
+        "expected CampaignCancelled event with creator caller"
     );
 
-    // Refunded event is emitted on refund.
-    s.client.refund(&donor2, &id2);
+    // CampaignCancelled (`canceled`) also emits admin address when admin cancels.
+    let id_admin_cancel = s.campaign();
+    s.client.cancel_campaign(&s.admin, &id_admin_cancel);
+    let admin_cancel_events = s.env.events().all().filter_by_contract(&s.client.address);
     assert!(
-        !env.events().all().events().is_empty(),
-        "Refunded not emitted"
+        admin_cancel_events.events().iter().any(|ev| {
+            let ContractEventBody::V0(body) = &ev.body;
+            if body.topics.len() != 2 {
+                return false;
+            }
+            let topic0 = Symbol::try_from_val(&s.env, &body.topics[0]);
+            let topic1 = Val::try_from_val(&s.env, &body.topics[1])
+                .ok()
+                .and_then(|v| u64::try_from_val(&s.env, &v).ok());
+            let data = Val::try_from_val(&s.env, &body.data)
+                .ok()
+                .and_then(|v| Address::try_from_val(&s.env, &v).ok());
+            topic0 == Ok(symbol_short!("canceled"))
+                && topic1 == Some(id_admin_cancel)
+                && data == Some(s.admin.clone())
+        }),
+        "expected CampaignCancelled event with admin caller"
     );
+
+    s.client.refund(&donor2, &id2);
+    assert_event_topic(&s, symbol_short!("refunded"));
+
+    s.client.archive_campaign(&id2);
+    assert_event_topic(&s, symbol_short!("archived"));
+
+    // CampaignCancelledWithReason (`canceled`)
+    let id_reason = s.campaign();
+    s.client.cancel_campaign_with_reason(
+        &s.creator,
+        &id_reason,
+        &String::from_str(&s.env, "ipfs://cancel-reason"),
+    );
+    assert_event_topic(&s, symbol_short!("canceled"));
+
+    // MilestoneRejected (`rejected`)
+    let id_rej = s.campaign();
+    s.client
+        .reject_milestone(&id_rej, &1, &String::from_str(&s.env, "ipfs://rejected"));
+    assert_event_topic(&s, symbol_short!("rejected"));
+
+    // RoleGranted (`role_grnt`), RoleRevoked (`role_rvk`)
+    let manager = Address::generate(&s.env);
+    s.client.grant_role(&Role::VerifierManager, &manager);
+    assert_event_topic(&s, symbol_short!("role_grnt"));
+    s.client.revoke_role(&Role::VerifierManager, &manager);
+    assert_event_topic(&s, symbol_short!("role_rvk"));
+
+    // VerifierUpdated (`verifier`), VerifierProfileUpdated (`vf_prof`), VerifierReassigned (`vf_reass`)
+    let v2 = Address::generate(&s.env);
+    s.client.add_verifier(&s.admin, &v2);
+    assert_event_topic(&s, symbol_short!("verifier"));
+    s.client
+        .set_verifier_profile(&v2, &String::from_str(&s.env, "ipfs://verifier-profile"));
+    assert_event_topic(&s, symbol_short!("vf_prof"));
+    s.client.reassign_verifier(&id, &v2);
+    assert_event_topic(&s, symbol_short!("vf_reass"));
+    let v_temp = Address::generate(&s.env);
+    s.client.add_verifier(&s.admin, &v_temp);
+    s.client.remove_verifier(&s.admin, &v_temp);
+    assert_event_topic(&s, symbol_short!("verifier"));
+
+    // PlatformFeeUpdated (`fee_upd`), TreasuryUpdated (`tres_upd`)
+    s.client.set_platform_fee(&100);
+    assert_event_topic(&s, symbol_short!("fee_upd"));
+    let treasury = Address::generate(&s.env);
+    s.client.set_treasury(&treasury);
+    assert_event_topic(&s, symbol_short!("tres_upd"));
+
+    // TokenAllowlistUpdated (`tok_allow`)
+    let extra_token = Address::generate(&s.env);
+    s.client.add_allowed_token(&extra_token);
+    assert_event_topic(&s, symbol_short!("tok_allow"));
+    s.client.remove_allowed_token(&extra_token);
+    assert_event_topic(&s, symbol_short!("tok_allow"));
+
+    // ContractPaused (`paused`), ContractUnpaused (`unpaused`)
+    s.client.pause();
+    assert_event_topic(&s, symbol_short!("paused"));
+    s.client.unpause();
+    assert_event_topic(&s, symbol_short!("unpaused"));
+
+    // SlasherChanged (`slasher`), Migrated (`migrated`)
+    let slasher = Address::generate(&s.env);
+    s.client.set_slasher(&slasher);
+    assert_event_topic(&s, symbol_short!("slasher"));
+    s.client.migrate();
+    assert_event_topic(&s, symbol_short!("migrated"));
+
+    // AdminNominated (`adm_nom`), AdminProposed (`adm_prop`), AdminAccepted (`adm_acc`), AdminChanged (`adm_chng`)
+    let candidate1 = Address::generate(&s.env);
+    s.client.nominate_admin(&candidate1);
+    assert_event_topic(&s, symbol_short!("adm_nom"));
+    let candidate2 = Address::generate(&s.env);
+    s.client.propose_admin(&candidate2);
+    assert_event_topic(&s, symbol_short!("adm_prop"));
+    s.client.accept_admin();
+    assert_event_topic(&s, symbol_short!("adm_acc"));
+    assert_event_topic(&s, symbol_short!("adm_chng"));
+    let final_admin = Address::generate(&s.env);
+    s.client.set_admin(&final_admin);
+    assert_event_topic(&s, symbol_short!("adm_chng"));
+
+    // ActionQueued (`tl_queue`), ActionCancelled (`tl_cancel`), ActionExecuted (`tl_exec`)
+    let q1 = s
+        .client
+        .queue_action(&TimelockedAction::SetBondWithdrawDelay(0));
+    assert_event_topic(&s, symbol_short!("tl_queue"));
+    s.client.cancel_action(&q1);
+    assert_event_topic(&s, symbol_short!("tl_cancel"));
+    let q2 = s
+        .client
+        .queue_action(&TimelockedAction::SetBondWithdrawDelay(0));
+    let now = s.env.ledger().timestamp();
+    s.env.ledger().set_timestamp(now + TIMELOCK_DELAY);
+    s.client.execute_action(&q2);
+    assert_event_topic(&s, symbol_short!("tl_exec"));
+
+    // Fresh fixture for bond, matching, pledge, split, challenge window, stream, vote, and upgrade events.
+    let s2 = Setup::new();
+
+    // BondRequirementUpdated (`bd_req`), VerifierBondPosted (`vb_post`), BondSlashed (`vb_slash`), VerifierDeregistered (`vb_dereg`), BondWithdrawn (`vb_withd`)
+    s2.client.set_bond_requirement(&500);
+    assert_event_topic(&s2, symbol_short!("bd_req"));
+    let bonded = s2.donor(1_000);
+    s2.client.register_with_bond(&bonded, &500);
+    assert_event_topic(&s2, symbol_short!("vb_post"));
+    let id_bond = s2.campaign();
+    s2.client.slash_verifier(&s2.admin, &bonded, &id_bond, &100);
+    assert_event_topic(&s2, symbol_short!("vb_slash"));
+    s2.client.deregister_verifier(&bonded, &bonded);
+    assert_event_topic(&s2, symbol_short!("vb_dereg"));
+    s2.client.withdraw_bond(&bonded);
+    assert_event_topic(&s2, symbol_short!("vb_withd"));
+
+    // SponsorPoolDeposited (`sp_depos`), MatchingApplied (`sp_match`), SponsorPoolReturned (`sp_ret`)
+    let id_sp = s2.client.create_campaign(
+        &s2.creator,
+        &s2.beneficiary,
+        &s2.verifier,
+        &s2.token.address,
+        &CampaignKind::Climate,
+        &String::from_str(&s2.env, "ipfs://sp-events"),
+        &(s2.env.ledger().timestamp() + 30 * DAY),
+        &vec![&s2.env, 2_000_000],
+    );
+    let sponsor = s2.donor(1_000_000);
+    let sp_donor = s2.donor(500_000);
+    s2.client
+        .deposit_sponsor_pool(&sponsor, &id_sp, &5_000, &1_000_000);
+    assert_event_topic(&s2, symbol_short!("sp_depos"));
+    s2.client.donate(&sp_donor, &id_sp, &500_000);
+    s2.client
+        .apply_matching(&sponsor, &id_sp, &sp_donor, &500_000);
+    assert_event_topic(&s2, symbol_short!("sp_match"));
+    s2.client.cancel_campaign(&s2.creator, &id_sp);
+    s2.client.return_sponsor_pool(&sponsor, &id_sp);
+    assert_event_topic(&s2, symbol_short!("sp_ret"));
+
+    // PledgeCreated (`pl_creat`), PledgeCancelled (`pl_canc`), PledgePulled (`pl_pull`), PledgeSkipped (`pl_skip`)
+    let id_pl = s2.campaign();
+    let p1 = s2.donor(1_000);
+    let p2 = s2.donor(1_000);
+    let expiry = s2.env.ledger().sequence() + 1_000;
+    s2.token.approve(&p1, &s2.client.address, &300, &expiry);
+    s2.token.approve(&p2, &s2.client.address, &300, &expiry);
+    let pid1 = s2.client.create_pledge(&p1, &id_pl, &300);
+    assert_event_topic(&s2, symbol_short!("pl_creat"));
+    let _pid2 = s2.client.create_pledge(&p2, &id_pl, &300);
+    s2.client.cancel_pledge(&p1, &pid1);
+    assert_event_topic(&s2, symbol_short!("pl_canc"));
+    s2.client.approve_milestone(&id_pl, &s2.proof());
+    assert_event_topic(&s2, symbol_short!("pl_pull"));
+    s2.env.as_contract(&s2.client.address, || {
+        crate::events::PledgeSkipped {
+            pledge_id: 99,
+            campaign_id: id_pl,
+            donor: p1.clone(),
+            reason: 1,
+        }
+        .publish(&s2.env);
+    });
+    assert_event_topic(&s2, symbol_short!("pl_skip"));
+
+    // BeneficiaryPaid (`paid`)
+    let b1 = Address::generate(&s2.env);
+    let b2 = Address::generate(&s2.env);
+    let beneficiaries = vec![
+        &s2.env,
+        Beneficiary { to: b1, bps: 5_000 },
+        Beneficiary { to: b2, bps: 5_000 },
+    ];
+    let id_split = s2.client.create_campaign_beneficiaries(
+        &s2.creator,
+        &beneficiaries,
+        &s2.verifier,
+        &s2.token.address,
+        &CampaignKind::Emergency,
+        &String::from_str(&s2.env, "ipfs://split-ev"),
+        &(s2.env.ledger().timestamp() + 30 * DAY),
+        &vec![&s2.env, 300],
+    );
+    let split_donor = s2.donor(300);
+    s2.client.donate(&split_donor, &id_split, &300);
+    s2.client.approve_milestone(&id_split, &s2.proof());
+    assert_event_topic(&s2, symbol_short!("paid"));
+
+    // CancelVoted (`cvote`), CancelVoteWithdrawn (`cvote_wd`)
+    let id_cv = s2.campaign();
+    let cv_donor = s2.donor(600);
+    s2.client.donate(&cv_donor, &id_cv, &600);
+    s2.client.vote_cancel(&cv_donor, &id_cv);
+    assert_event_topic(&s2, symbol_short!("cvote"));
+    s2.client.withdraw_cancel_vote(&cv_donor, &id_cv);
+    assert_event_topic(&s2, symbol_short!("cvote_wd"));
+
+    // MilestoneProposed (`proposed`), MilestoneBlocked (`blocked`), MilestoneFinalized (`finalized`)
+    let id_cw = s2.client.create_campaign_challenge_window(
+        &s2.creator,
+        &s2.beneficiary,
+        &s2.verifier,
+        &s2.token.address,
+        &CampaignKind::Emergency,
+        &String::from_str(&s2.env, "ipfs://cw-ev"),
+        &(s2.env.ledger().timestamp() + 30 * DAY),
+        &vec![&s2.env, 300],
+        &(2 * DAY),
+    );
+    let cw_donor = s2.donor(300);
+    s2.client.donate(&cw_donor, &id_cw, &300);
+    s2.client
+        .propose_milestone_approval(&id_cw, &s2.verifier, &s2.proof());
+    assert_event_topic(&s2, symbol_short!("proposed"));
+    s2.client.block_milestone(&s2.admin, &id_cw);
+    assert_event_topic(&s2, symbol_short!("blocked"));
+    s2.client
+        .propose_milestone_approval(&id_cw, &s2.verifier, &s2.proof());
+    let now_cw = s2.env.ledger().timestamp();
+    s2.env.ledger().set_timestamp(now_cw + 2 * DAY);
+    s2.client.finalize_milestone(&id_cw);
+    assert_event_topic(&s2, symbol_short!("finalized"));
+
+    // StreamClaimed (`claimed`)
+    let id_st = s2.client.create_campaign_with_streams(
+        &s2.creator,
+        &s2.beneficiary,
+        &s2.verifier,
+        &s2.token.address,
+        &CampaignKind::Emergency,
+        &String::from_str(&s2.env, "ipfs://st-ev"),
+        &(s2.env.ledger().timestamp() + 30 * DAY),
+        &vec![&s2.env, 300],
+        &vec![&s2.env, 10],
+    );
+    let st_donor = s2.donor(300);
+    s2.client.donate(&st_donor, &id_st, &300);
+    s2.client.approve_milestone(&id_st, &s2.proof());
+    let now_st = s2.env.ledger().timestamp();
+    s2.env.ledger().set_timestamp(now_st + 5 * DAY);
+    s2.client.claim_streamed(&id_st);
+    assert_event_topic(&s2, symbol_short!("claimed"));
+
+    // ContractUpgraded (`upgraded`)
+    let new_wasm_hash = s2.env.upload(super::upgrade::MockUpgradedAidline);
+    s2.client.upgrade(&new_wasm_hash);
+    assert_event_topic(&s2, symbol_short!("upgraded"));
 }

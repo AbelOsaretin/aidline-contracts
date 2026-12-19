@@ -10,11 +10,11 @@ The backend indexer and off-chain analytics listen to these events to reconstruc
 
 | Event Struct | Topic Symbol | Topics | Data Payload | Emitted By |
 |---|---|---|---|---|
-| `CampaignCreated` | `created` | `(symbol, campaign_id)` | `(creator, kind, goal, deadline, min_donation)` | `create_campaign`, `create_campaign_with_due_dates`, `create_multisig_campaign`, `create_campaign_min_donation` |
+| `CampaignCreated` | `created` | `(symbol, campaign_id)` | `(creator, beneficiary, verifier, kind, goal, deadline, min_donation)` | `create_campaign`, `create_campaign_with_due_dates`, `create_multisig_campaign`, `create_campaign_min_donation` |
 | `Donated` | `donated` | `(symbol, campaign_id, donor)` | `amount` | `donate` |
 | `MilestoneReleased` | `released` | `(symbol, campaign_id, index)` | `(amount, fee, net_transferred, proof_uri)` | `approve_milestone`, `approve_milestone_multisig` |
 | `MilestoneRejected` | `rejected` | `(symbol, campaign_id, index)` | `(reason, details_uri)` | `reject_milestone` |
-| `CampaignCancelled` | `canceled` | `(symbol, campaign_id)` | `()` (empty) | `cancel_campaign` |
+| `CampaignCancelled` | `canceled` | `(symbol, campaign_id)` | `caller` | `cancel_campaign`, `reject_milestone`, `refund`, `vote_cancel`, `execute_vote_cancel` |
 | `Refunded` | `refunded` | `(symbol, campaign_id, donor)` | `amount` | `refund` |
 | `VerifierUpdated` | `verifier` | `(symbol, verifier)` | `active` | `add_verifier`, `remove_verifier` |
 | `AdminChanged` | `adm_chng` | `(symbol, old)` | `new` | `set_admin` |
@@ -22,6 +22,7 @@ The backend indexer and off-chain analytics listen to these events to reconstruc
 | `SponsorPoolDeposited` | `sp_depos` | `(symbol, campaign_id, sponsor)` | `(amount, ratio_bps, cap)` | `deposit_sponsor_pool` |
 | `MatchingApplied` | `sp_match` | `(symbol, campaign_id, sponsor)` | `(donor, donation_amount, matched_amount)` | `apply_matching` |
 | `SponsorPoolReturned` | `sp_ret` | `(symbol, campaign_id, sponsor)` | `amount` | `return_sponsor_pool` |
+| `BondRequirementUpdated` | `bd_req` | `(symbol,)` | `(old_amount, new_amount)` | `set_bond_requirement`, `execute_action` |
 | `VerifierBondPosted` | `vb_post` | `(symbol, verifier)` | `amount` | `register_with_bond` |
 | `VerifierDeregistered` | `vb_dereg` | `(symbol, verifier)` | `deregistered_at` | `deregister_verifier` |
 | `BondWithdrawn` | `vb_withd` | `(symbol, verifier)` | `amount` | `withdraw_bond` |
@@ -52,12 +53,14 @@ Emitted when a new campaign is successfully opened.
 - **Fields in code**:
   1. `campaign_id: u64`
   2. `creator: Address`
-  3. `kind: CampaignKind`
-  4. `goal: i128`
-  5. `deadline: u64`
-  6. `min_donation: i128`
+  3. `beneficiary: Address`
+  4. `verifier: Address`
+  5. `kind: CampaignKind`
+  6. `goal: i128`
+  7. `deadline: u64`
+  8. `min_donation: i128`
 - **Topics**: `(symbol_short!("created"), campaign_id: u64)`
-- **Data**: `(creator: Address, kind: CampaignKind, goal: i128, deadline: u64, min_donation: i128)`
+- **Data**: `(creator: Address, beneficiary: Address, verifier: Address, kind: CampaignKind, goal: i128, deadline: u64, min_donation: i128)`
 - **Emitted by**: `create_campaign`, `create_campaign_with_due_dates`, `create_multisig_campaign`, `create_campaign_min_donation`
 
 ### 2. `Donated`
@@ -95,12 +98,13 @@ Emitted when a verifier rejects a pending milestone, providing a structured reas
 - **Emitted by**: `reject_milestone`
 
 ### 5. `CampaignCancelled`
-Emitted when a campaign is stopped early by the creator or admin, opening pro-rata refunds.
+Emitted when a campaign is stopped early, opening pro-rata refunds.
 - **Fields in code**:
   1. `campaign_id: u64`
+  2. `caller: Address`
 - **Topics**: `(symbol_short!("canceled"), campaign_id: u64)`
-- **Data**: `()`
-- **Emitted by**: `cancel_campaign`
+- **Data**: `caller: Address`
+- **Emitted by**: `cancel_campaign`, `reject_milestone` (fraud), `refund` (overdue milestone), `vote_cancel`, `execute_vote_cancel`
 
 ### 6. `Refunded`
 Emitted when a donor reclaims their pro-rata unreleased contribution following campaign cancellation or expiration.
@@ -374,4 +378,13 @@ Emitted once per recipient when a split-payout campaign pays out a milestone or 
 - **Topics**: `(symbol_short!("paid"), campaign_id: u64, recipient: Address)`
 - **Data**: `amount: i128`
 - **Emitted by**: `approve_milestone`, `approve_milestone_multisig`, `emergency_fast_track` (split-payout campaigns only)
+
+### 35. `BondRequirementUpdated`
+Emitted when the admin updates the required verifier bond amount.
+- **Fields in code**:
+  1. `old_amount: i128`
+  2. `new_amount: i128`
+- **Topics**: `(symbol_short!("bd_req"),)`
+- **Data**: `(old_amount: i128, new_amount: i128)`
+- **Emitted by**: `set_bond_requirement`, `execute_action`
 

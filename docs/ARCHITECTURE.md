@@ -118,7 +118,7 @@ The admin can configure an optional platform fee and treasury address to sustain
 - **Capped Rate:** The platform fee is specified in basis points and capped at 200 bps (2.00%). The default is 0 bps (no fee).
 - **Treasury Address:** Fees are routed to the stored `treasury` address. If no treasury address is set or the fee is 0 bps, no fee is taken.
 - **Collection on Milestone Release:** The fee is calculated and deducted when a milestone is approved and released (`fee = milestone_amount * fee_bps / 10_000`). The net payout is transferred to the beneficiary, and the fee is transferred directly to the treasury address.
-- **Transparency:** The exact fee deducted is included in the `milestone_released` event.
+- **Transparency:** The exact fee deducted is included in the `released` event.
 - **Refund Math Unaffected:** Because the entire scheduled milestone amount leaves contract escrow on release (`beneficiary_payout + fee == milestone_amount`), the total released accounting reflects all escrow deductions. Donor refund calculations `contribution * (raised - released) / raised` remain unaffected and exact.
 
 ## Storage
@@ -167,28 +167,44 @@ Sponsors are also included in the refund pool (their `Contribution` entry tracks
 
 | Event | Topics | Data |
 | --- | --- | --- |
-| `campaign_created` | `campaign_id` | `creator`, `kind`, `goal`, `deadline`, `min_donation` |
+| `created` | `campaign_id` | `creator`, `beneficiary`, `verifier`, `kind`, `goal`, `deadline`, `min_donation` |
 | `donated` | `campaign_id`, `donor` | `amount` |
-| `emergency_advance_released` | `campaign_id`, `verifier` | `milestone_index`, `amount` |
-| `milestone_released` | `campaign_id` | `index`, `amount`, `fee`, `net_transferred`, `proof_uri` |
-| `campaign_cancelled` | `campaign_id` | none |
+| `em_adv` | `campaign_id`, `verifier` | `milestone_index`, `amount` |
+| `released` | `campaign_id`, `index` | `amount`, `fee`, `net_transferred`, `proof_uri` |
+| `canceled` | `campaign_id` | `caller` (or `caller`, `reason_uri` for `cancel_campaign_with_reason`) |
 | `refunded` | `campaign_id`, `donor` | `amount` |
-| `verifier_updated` | `verifier` | `active` |
-| `admin_changed` | `old_admin` | `new_admin` |
-| `sponsor_pool_deposited` | `campaign_id`, `sponsor` | `amount`, `ratio_bps`, `cap` |
-| `matching_applied` | `campaign_id`, `sponsor` | `donor`, `donation_amount`, `matched_amount` |
-| `sponsor_pool_returned` | `campaign_id`, `sponsor` | `amount` |
-| `verifier_bond_posted` | `verifier` | `amount` |
-| `verifier_deregistered` | `verifier` | `deregistered_at` |
-| `bond_withdrawn` | `verifier` | `amount` |
-| `bond_slashed` | `verifier` | `campaign_id`, `slashed_amount` |
-| `pledge_created` | `pledge_id`, `campaign_id` | `donor`, `pledged_amount` |
-| `pledge_pulled` | `pledge_id`, `campaign_id` | `donor`, `pulled_amount` |
-| `pledge_skipped` | `pledge_id`, `campaign_id` | `donor`, `reason` |
-| `pledge_settlement` | `campaign_id` | `milestone_index`, `total_pledged_pulled` |
-| `verifier_reassigned` | `campaign_id` | `old_verifier`, `new_verifier` |
+| `verifier` | `verifier` | `active` |
+| `vf_prof` | `verifier` | `profile_uri` |
+| `adm_chng` | `old_admin` | `new_admin` |
+| `adm_prop` | `current_admin` | `pending_admin` |
+| `adm_nom` | `current_admin` | `pending_admin` |
+| `adm_acc` | `old_admin` | `new_admin` |
+| `sp_depos` | `campaign_id`, `sponsor` | `amount`, `ratio_bps`, `cap` |
+| `sp_match` | `campaign_id`, `sponsor` | `donor`, `donation_amount`, `matched_amount` |
+| `sp_ret` | `campaign_id`, `sponsor` | `amount` |
+| `bd_req` | none | `old_amount`, `new_amount` |
+| `vb_post` | `verifier` | `amount` |
+| `vb_dereg` | `verifier` | `deregistered_at` |
+| `vb_withd` | `verifier` | `amount` |
+| `vb_slash` | `verifier`, `campaign_id` | `slashed_amount` |
+| `pl_creat` | `campaign_id`, `donor` | `pledge_id`, `pledged_amount` |
+| `pl_canc` | `campaign_id`, `donor` | `pledge_id` |
+| `pl_pull` | `campaign_id`, `donor` | `pledge_id`, `pulled_amount` |
+| `pl_skip` | `campaign_id`, `donor` | `pledge_id`, `reason` |
+| `pl_settl` | `campaign_id`, `milestone_index` | `total_pledged_pulled` |
+| `vf_reass` | `campaign_id` | `old_verifier`, `new_verifier` |
+| `cvote` | `campaign_id`, `donor` | `weight`, `total` |
+| `cvote_wd` | `campaign_id`, `donor` | `weight`, `total` |
+| `claimed` | `campaign_id` | `amount` |
+| `proposed` | `campaign_id`, `index` | `ready_at` |
+| `blocked` | `campaign_id`, `index` | `by` |
+| `finalized` | `campaign_id`, `index` | none |
+| `slasher` | none | `old`, `new` |
+| `migrated` | none | `from`, `to` |
+| `paid` | `campaign_id`, `recipient` | `amount` |
 | `approved` | `campaign_id`, `milestone_index` | `verifier`, `approvals_count`, `threshold` |
 | `rejected` | `campaign_id`, `milestone_index` | `reason`, `details_uri` |
+| `tok_allow` | `token` | `allowed` |
 | `paused` | `admin` | none |
 | `unpaused` | `admin` | none |
 | `upgraded` | none | `new_wasm_hash` |
@@ -196,6 +212,12 @@ Sponsors are also included in the refund pool (their `Contribution` entry tracks
 | `dl_ext` | `campaign_id` | `old_deadline`, `new_deadline` |
 | `fee_upd` | none | `fee_bps` |
 | `tres_upd` | none | `treasury` |
+| `role_grnt` | `role` | `account` |
+| `role_rvk` | `role` | `account` |
+| `tl_queue` | `action_id` | `eta` |
+| `tl_cancel` | `action_id` | none |
+| `tl_exec` | `action_id` | none |
+| `archived` | `campaign_id` | none |
 
 The backend indexer reads these to build campaign pages, donor histories and impact reports without scanning contract storage. See [docs/EVENTS.md](EVENTS.md) for the complete reference of all event structs, topic structures, data payloads, and emitting functions.
 
