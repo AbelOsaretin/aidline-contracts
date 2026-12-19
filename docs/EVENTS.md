@@ -12,7 +12,7 @@ The backend indexer and off-chain analytics listen to these events to reconstruc
 |---|---|---|---|---|
 | `CampaignCreated` | `created` | `(symbol, campaign_id)` | `(creator, beneficiary, verifier, kind, goal, deadline, min_donation)` | `create_campaign`, `create_campaign_with_due_dates`, `create_multisig_campaign`, `create_campaign_min_donation` |
 | `Donated` | `donated` | `(symbol, campaign_id, donor)` | `amount` | `donate` |
-| `MilestoneReleased` | `released` | `(symbol, campaign_id, index)` | `(amount, fee, net_transferred, proof_uri)` | `approve_milestone`, `approve_milestone_multisig` |
+| `MilestoneReleased` | `released` | `(symbol, campaign_id, index)` | `(amount, fee, net_transferred, proof_uri, cumulative_released, is_completed)` | `approve_milestone`, `approve_milestone_multisig`, `finalize_milestone` |
 | `MilestoneRejected` | `rejected` | `(symbol, campaign_id, index)` | `(reason, details_uri)` | `reject_milestone` |
 | `CampaignCancelled` | `canceled` | `(symbol, campaign_id)` | `(caller, unreleased_amount)` | `cancel_campaign`, `reject_milestone`, `refund`, `vote_cancel`, `execute_vote_cancel` |
 | `Refunded` | `refunded` | `(symbol, campaign_id, donor)` | `amount` | `refund` |
@@ -82,9 +82,11 @@ Emitted when a milestone reaches its required verification threshold and funds a
   4. `fee: i128`
   5. `net_transferred: i128`
   6. `proof_uri: String`
+  7. `cumulative_released: i128`
+  8. `is_completed: bool`
 - **Topics**: `(symbol_short!("released"), campaign_id: u64, index: u32)`
-- **Data**: `(amount: i128, fee: i128, net_transferred: i128, proof_uri: String)`
-- **Emitted by**: `approve_milestone`, `approve_milestone_multisig`
+- **Data**: `(amount: i128, fee: i128, net_transferred: i128, proof_uri: String, cumulative_released: i128, is_completed: bool)`
+- **Emitted by**: `approve_milestone`, `approve_milestone_multisig`, `finalize_milestone`
 
 ### 4. `MilestoneRejected`
 Emitted when a verifier rejects a pending milestone, providing a structured reason code and details URI for off-chain auditing.

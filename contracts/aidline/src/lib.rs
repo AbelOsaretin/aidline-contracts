@@ -2666,6 +2666,7 @@ impl Aidline {
         }
         storage::save_campaign(env, &campaign);
 
+        let is_completed = campaign.status == CampaignStatus::Completed;
         MilestoneReleased {
             campaign_id,
             index,
@@ -2673,6 +2674,8 @@ impl Aidline {
             fee,
             net_transferred,
             proof_uri,
+            cumulative_released: campaign.released,
+            is_completed,
         }
         .publish(env);
         Ok(milestone_amount)

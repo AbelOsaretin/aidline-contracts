@@ -62,6 +62,8 @@ pub struct MilestoneReleased {
     pub fee: i128,
     pub net_transferred: i128,
     pub proof_uri: String,
+    pub cumulative_released: i128,
+    pub is_completed: bool,
 }
 
 impl MilestoneReleased {
@@ -73,6 +75,8 @@ impl MilestoneReleased {
                 self.fee,
                 self.net_transferred,
                 self.proof_uri.clone(),
+                self.cumulative_released,
+                self.is_completed,
             ),
         );
     }
