@@ -497,7 +497,8 @@ Frontends and indexers frequently need to enumerate who donated to a campaign wi
 - Overfunding and stretch goals
 - Multi token campaigns
 - TTL keeper for very long climate campaigns
-- Enumerate pledges per campaign (requires off-chain indexer)
+- Enumerate sponsor pools per campaign (requires off-chain indexer)
+- Enumerate all historical/inactive pledges per campaign (active pledges can be queried on-chain via `get_active_pledges_for_campaign`)
 - External security audit before mainnet
 
 ## Resource Costs (Issue #24)
