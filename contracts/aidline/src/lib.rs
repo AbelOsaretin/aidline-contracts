@@ -3277,6 +3277,20 @@ impl Aidline {
         }
     }
 
+    /// Returns the milestone amount schedule and the count of released milestones
+    /// `(milestones, milestones_released)` for `campaign_id` without returning
+    /// the full [`Campaign`] record.
+    ///
+    /// # Errors
+    /// - [`Error::CampaignNotFound`]: no campaign with `campaign_id` exists.
+    pub fn get_campaign_milestones(
+        env: Env,
+        campaign_id: u64,
+    ) -> Result<(Vec<i128>, u32), Error> {
+        let campaign = storage::campaign(&env, campaign_id)?;
+        Ok((campaign.milestones, campaign.milestones_released))
+    }
+
     /// Extends the storage TTL of `campaign_id` so a quiet campaign does not
     /// expire between donations or approvals (Issue #5).
     ///

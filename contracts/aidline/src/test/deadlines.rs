@@ -570,6 +570,43 @@ fn next_milestone_returns_campaign_not_found_for_unknown_id() {
     assert_eq!(res, Err(Ok(Error::CampaignNotFound)));
 }
 
+#[test]
+fn get_campaign_milestones_returns_schedule_and_released_count() {
+    let s = Setup::new();
+    let id = s.campaign(); // milestones: [300, 300, 400]
+    let expected = vec![&s.env, 300, 300, 400];
+
+    // Before approvals: full schedule with 0 released, requires no auth
+    assert_eq!(s.client.get_campaign_milestones(&id), (expected.clone(), 0));
+    assert!(s.env.auths().is_empty());
+
+    let donor = s.donor(1000);
+    s.client.donate(&donor, &id, &1000);
+
+    // Released counter increments after each milestone approval
+    s.client.approve_milestone(&id, &s.proof());
+    assert_eq!(s.client.get_campaign_milestones(&id), (expected.clone(), 1));
+
+    s.client.approve_milestone(&id, &s.proof());
+    assert_eq!(s.client.get_campaign_milestones(&id), (expected.clone(), 2));
+
+    s.client.approve_milestone(&id, &s.proof());
+    assert_eq!(s.client.get_campaign_milestones(&id), (expected.clone(), 3));
+
+    let campaign = s.client.get_campaign(&id);
+    assert_eq!(
+        (campaign.milestones, campaign.milestones_released),
+        (expected, 3)
+    );
+}
+
+#[test]
+fn get_campaign_milestones_returns_campaign_not_found_for_unknown_id() {
+    let s = Setup::new();
+    let res = s.client.try_get_campaign_milestones(&99_999);
+    assert_eq!(res, Err(Ok(Error::CampaignNotFound)));
+}
+
 fn assert_campaign_extended_event(
     env: &Env,
     contract: &Address,
