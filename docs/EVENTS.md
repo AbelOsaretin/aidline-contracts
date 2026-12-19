@@ -133,6 +133,7 @@ Emitted when a donor reclaims their pro-rata unreleased contribution following c
 - **Topics**: `(symbol_short!("refunded"), campaign_id: u64, donor: Address)`
 - **Data**: `amount: i128`
 - **Emitted by**: `refund`
+- **Wallet lookup filter**: Because `donor` is indexed at topic index 2, wallets can query a donor's refunds across all campaigns via Stellar RPC `getEvents` using topic filter `[Symbol("refunded"), "*", Address(donor)]`, or narrow to a specific campaign with `[Symbol("refunded"), u64(campaign_id), Address(donor)]`.
 
 ### 7. `VerifierUpdated`
 Emitted when the admin registers or deactivates a verifier.

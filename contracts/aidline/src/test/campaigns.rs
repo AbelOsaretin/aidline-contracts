@@ -197,6 +197,22 @@ fn rejects_invalid_metadata_uri() {
     assert_eq!(res_due_long, Err(Ok(Error::InvalidMetadataUri)));
 }
 
+fn has_released_event(s: &Setup) -> bool {
+    use soroban_sdk::{Symbol, TryFromVal, symbol_short, xdr::ContractEventBody};
+
+    s.env
+        .events()
+        .all()
+        .filter_by_contract(&s.client.address)
+        .events()
+        .iter()
+        .any(|ev| {
+            let ContractEventBody::V0(body) = &ev.body;
+            !body.topics.is_empty()
+                && Symbol::try_from_val(&s.env, &body.topics[0]) == Ok(symbol_short!("released"))
+        })
+}
+
 #[test]
 fn rejects_invalid_proof_uri() {
     let s = Setup::new();
@@ -204,10 +220,11 @@ fn rejects_invalid_proof_uri() {
     let donor = s.donor(1000);
     s.client.donate(&donor, &id, &1000);
 
-    // Empty proof URI should fail with InvalidProofUri
+    // Empty proof URI should fail with InvalidProofUri and emit no MilestoneReleased event
     let empty_proof = String::from_str(&s.env, "");
     let res_empty = s.client.try_approve_milestone(&id, &empty_proof);
     assert_eq!(res_empty, Err(Ok(Error::InvalidProofUri)));
+    assert!(!has_released_event(&s));
 
     // 501 bytes should fail with InvalidProofUri
     let long_str = "p".repeat(501);
@@ -233,6 +250,76 @@ fn rejects_invalid_proof_uri() {
     let https_proof = String::from_str(&s.env, "https://aidline.org/proofs/milestone-3.pdf");
     let ok_https = s.client.try_approve_milestone(&id, &https_proof);
     assert_eq!(ok_https, Ok(Ok(400)));
+}
+
+#[test]
+fn rejects_empty_proof_uri_for_multisig_and_challenge_window() {
+    let s = Setup::new();
+    let v2 = Address::generate(&s.env);
+    s.client.add_verifier(&s.admin, &v2);
+
+    let deadline = s.env.ledger().timestamp() + 30 * DAY;
+    let milestones = vec![&s.env, 300, 300, 400];
+    let donor = s.donor(2000);
+    let empty_proof = String::from_str(&s.env, "");
+
+    let id_ms = s.client.create_multisig_campaign(
+        &s.creator,
+        &s.beneficiary,
+        &vec![&s.env, s.verifier.clone(), v2],
+        &1,
+        &s.token.address,
+        &CampaignKind::Emergency,
+        &String::from_str(&s.env, "ipfs://ms-empty-proof"),
+        &deadline,
+        &milestones,
+    );
+    s.client.donate(&donor, &id_ms, &1000);
+    assert_eq!(
+        s.client
+            .try_approve_milestone_multisig(&id_ms, &s.verifier, &empty_proof),
+        Err(Ok(Error::InvalidProofUri))
+    );
+
+    let id_cw = s.client.create_campaign_with_challenge_window(
+        &s.creator,
+        &s.beneficiary,
+        &s.verifier,
+        &s.token.address,
+        &CampaignKind::Emergency,
+        &String::from_str(&s.env, "ipfs://cw-empty-proof"),
+        &deadline,
+        &milestones,
+        &DAY,
+    );
+    s.client.donate(&donor, &id_cw, &1000);
+    assert_eq!(
+        s.client
+            .try_propose_milestone_approval(&id_cw, &s.verifier, &empty_proof),
+        Err(Ok(Error::InvalidProofUri))
+    );
+
+    assert!(!has_released_event(&s));
+}
+
+#[test]
+#[should_panic(expected = "proof_uri must not be empty")]
+fn milestone_released_publish_rejects_empty_proof_uri() {
+    let s = Setup::new();
+    let empty_proof = String::from_str(&s.env, "");
+    s.env.as_contract(&s.client.address, || {
+        crate::events::MilestoneReleased {
+            campaign_id: 0,
+            index: 0,
+            amount: 300,
+            fee: 0,
+            net_transferred: 300,
+            proof_uri: empty_proof,
+            cumulative_released: 300,
+            is_completed: false,
+        }
+        .publish(&s.env);
+    });
 }
 
 #[test]

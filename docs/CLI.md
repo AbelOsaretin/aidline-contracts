@@ -514,6 +514,18 @@ stellar contract invoke \
   -- token
 ```
 
+### `version`
+
+Returns the deployed contract's semantic version string (`MAJOR.MINOR.PATCH`, e.g., `"0.1.0"`), read-only and permissionless, for deployment verification and runtime introspection.
+
+```sh
+stellar contract invoke \
+  --id $AIDLINE_CONTRACT_ID \
+  --source deployer \
+  --network testnet \
+  -- version
+```
+
 ### `get_verifier_bond`
 
 Returns the bond record for a verifier (amount, status, deregistered_at).
