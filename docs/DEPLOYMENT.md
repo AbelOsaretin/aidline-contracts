@@ -79,6 +79,39 @@ AIDLINE_NETWORK=testnet
 
 Copy `AIDLINE_CONTRACT_ID` and `AIDLINE_TOKEN_ID` into the [backend](https://github.com/aidline-org/aidline-backend) `.env` and the [frontend](https://github.com/aidline-org/aidline-frontend) `.env.local`. The backend should also get `INDEXER_START_LEDGER` set to the deployment ledger.
 
+## TypeScript bindings
+
+The [frontend](https://github.com/aidline-org/aidline-frontend) and [backend](https://github.com/aidline-org/aidline-backend) consume typed Soroban contract bindings generated from `aidline.wasm` rather than hand-coding contract method signatures or error enums.
+
+### Generating locally
+
+Run `make bindings` (which builds the WASM first and writes the generated TypeScript package to `packages/aidline-bindings`):
+
+```sh
+make bindings
+cd packages/aidline-bindings
+npm install
+npm run build
+```
+
+### Consuming in frontend and backend
+
+1. **From CI artifacts:** Every pull request and push to `main` runs `stellar contract bindings typescript` in `.github/workflows/ci.yml` and uploads the `aidline-typescript-bindings` artifact. Download and unpack it into your app's workspace or local dependency path.
+2. **From a local checkout:** Reference the built `packages/aidline-bindings` directory as a local dependency (for example `"aidline-bindings": "file:../aidline-contracts/packages/aidline-bindings"` in `package.json`).
+3. **Instantiate the client:** Pass the deployed `AIDLINE_CONTRACT_ID`, Stellar network passphrase, and Soroban RPC URL:
+
+   ```ts
+   import { Client } from 'aidline-bindings';
+
+   export const aidlineClient = new Client({
+     contractId: process.env.AIDLINE_CONTRACT_ID!,
+     networkPassphrase: 'Test SDF Network ; September 2015',
+     rpcUrl: process.env.SOROBAN_RPC_URL ?? 'https://soroban-testnet.stellar.org',
+   });
+   ```
+
+Re-run `make bindings` (or pull the updated CI artifact) after every contract interface or error-enum change so downstream TypeScript types stay aligned with the deployed WASM.
+
 ## Testnet smoke test
 
 After deploying to testnet, run the end-to-end smoke test script to verify that the deployed contract works correctly on-chain:
