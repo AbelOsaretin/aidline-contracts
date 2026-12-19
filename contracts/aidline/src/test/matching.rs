@@ -280,3 +280,48 @@ fn return_sponsor_pool_with_zero_remaining_skips_token_transfer() {
         "only SponsorPoolReturned event should be emitted without a token transfer"
     );
 }
+
+#[test]
+fn deposit_sponsor_pool_rejected_when_campaign_fully_funded() {
+    let s = Setup::new();
+    let id = s.campaign(); // goal: 1_000
+    let donor = s.donor(1_000);
+    let sponsor = s.donor(1_000_000);
+
+    s.client.donate(&donor, &id, &1_000);
+
+    assert_eq!(
+        s.client
+            .try_deposit_sponsor_pool(&sponsor, &id, &5_000, &1_000_000, &1_000_000),
+        Err(Ok(Error::GoalExceeded))
+    );
+    assert!(s.client.get_sponsor_pool(&id, &sponsor).is_none());
+    assert_eq!(s.token.balance(&sponsor), 1_000_000);
+
+    // Completed campaigns remain rejected as inactive.
+    s.client.approve_milestone(&id, &s.proof());
+    s.client.approve_milestone(&id, &s.proof());
+    s.client.approve_milestone(&id, &s.proof());
+    assert_eq!(
+        s.client
+            .try_deposit_sponsor_pool(&sponsor, &id, &5_000, &1_000_000, &1_000_000),
+        Err(Ok(Error::CampaignNotActive))
+    );
+}
+
+#[test]
+fn deposit_sponsor_pool_succeeds_when_partially_funded() {
+    let s = Setup::new();
+    let id = s.campaign(); // goal: 1_000
+    let donor = s.donor(500);
+    let sponsor = s.donor(1_000_000);
+
+    s.client.donate(&donor, &id, &500);
+
+    s.client
+        .deposit_sponsor_pool(&sponsor, &id, &5_000, &1_000_000, &1_000_000);
+    let pool = s.client.get_sponsor_pool(&id, &sponsor).unwrap();
+    assert_eq!(pool.deposited, 1_000_000);
+    assert_eq!(pool.remaining, 1_000_000);
+    assert_eq!(s.token.balance(&sponsor), 0);
+}

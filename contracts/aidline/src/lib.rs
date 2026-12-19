@@ -1756,6 +1756,7 @@ impl Aidline {
     /// - [`Error::CampaignNotFound`]: no campaign with `campaign_id` exists.
     /// - [`Error::CampaignNotActive`] / [`Error::CampaignExpired`] / [`Error::MilestoneOverdue`]: campaign
     ///   is not open.
+    /// - [`Error::GoalExceeded`]: campaign is already fully funded.
     /// - [`Error::SponsorPoolExists`]: a pool for this sponsor and campaign
     ///   already exists.
     pub fn deposit_sponsor_pool(
@@ -1784,6 +1785,10 @@ impl Aidline {
 
         let campaign = storage::campaign(&env, campaign_id)?;
         Self::ensure_open(&env, &campaign)?;
+
+        if campaign.raised >= campaign.goal {
+            return Err(Error::GoalExceeded);
+        }
 
         if storage::sponsor_pool(&env, campaign_id, &sponsor).is_some() {
             return Err(Error::SponsorPoolExists);
