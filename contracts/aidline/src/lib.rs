@@ -3349,6 +3349,17 @@ impl Aidline {
         )
     }
 
+    /// Returns the due date timestamp for milestone `index` of `campaign_id`,
+    /// or `None` if the campaign does not exist, has no per-milestone due dates,
+    /// or `index` is out of bounds.
+    pub fn get_milestone_due_date(env: Env, campaign_id: u64, index: u32) -> Option<u64> {
+        let Ok(campaign) = storage::campaign(&env, campaign_id) else {
+            return None;
+        };
+        storage::milestone_due_dates(&env, campaign_id, campaign.deadline)
+            .and_then(|dates| dates.get(index))
+    }
+
     /// Returns the total amount `donor` has contributed to `campaign_id`.
     pub fn contribution_of(env: Env, campaign_id: u64, donor: Address) -> i128 {
         storage::contribution(&env, campaign_id, &donor)

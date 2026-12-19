@@ -375,3 +375,36 @@ fn vote_cancel_removes_milestone_due_dates_storage() {
     });
     assert!(!has_key);
 }
+
+#[test]
+fn get_milestone_due_date_returns_due_date_or_none() {
+    let s = Setup::new();
+    let now = s.env.ledger().timestamp();
+    let d0 = now + 1_000;
+    let d1 = now + 2_000;
+    let due_dates = vec![&s.env, d0, d1];
+    let milestones = vec![&s.env, 300, 700];
+
+    let id = s.client.create_campaign_with_due_dates(
+        &s.creator,
+        &s.beneficiary,
+        &s.verifier,
+        &s.token.address,
+        &CampaignKind::Emergency,
+        &String::from_str(&s.env, "ipfs://due-date-single-view"),
+        &(now + 30 * DAY),
+        &milestones,
+        &due_dates,
+    );
+
+    assert_eq!(s.client.get_milestone_due_date(&id, &0), Some(d0));
+    assert_eq!(s.client.get_milestone_due_date(&id, &1), Some(d1));
+    assert_eq!(s.client.get_milestone_due_date(&id, &99), None);
+
+    // Standard campaign without per-milestone due dates returns None.
+    let standard_id = s.campaign();
+    assert_eq!(s.client.get_milestone_due_date(&standard_id, &0), None);
+
+    // Unknown campaign returns None.
+    assert_eq!(s.client.get_milestone_due_date(&999_999, &0), None);
+}
