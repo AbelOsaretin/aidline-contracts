@@ -3520,6 +3520,25 @@ impl Aidline {
         storage::pledge(&env, pledge_id)
     }
 
+    /// Returns all active, non-exhausted [`Pledge`] records for `campaign_id`.
+    ///
+    /// Cancelled pledges (`active == false`) and fully pulled pledges
+    /// (`pulled_amount >= pledged_amount`) are excluded. Returns an empty
+    /// vector if no active pledges exist for `campaign_id`.
+    pub fn get_active_pledges_for_campaign(env: Env, campaign_id: u64) -> Vec<Pledge> {
+        let pledge_ids = storage::campaign_pledges(&env, campaign_id);
+        let mut active = Vec::new(&env);
+        for pledge_id in pledge_ids.iter() {
+            if let Some(p) = storage::pledge(&env, pledge_id)
+                && p.active
+                && p.pulled_amount < p.pledged_amount
+            {
+                active.push_back(p);
+            }
+        }
+        active
+    }
+
     /// Returns the list of verifiers who have approved milestone `milestone_index`.
     pub fn get_milestone_approvals(
         env: Env,

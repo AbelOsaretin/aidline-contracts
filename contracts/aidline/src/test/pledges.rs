@@ -473,3 +473,66 @@ fn pledge_pull_overflow_skips_pledge_safely() {
     assert_eq!(pledge_normal.pulled_amount, 0);
     assert_eq!(s.token.balance(&donor_normal), 1_000);
 }
+
+#[test]
+fn get_active_pledges_for_campaign_filters_cancelled_and_exhausted_pledges() {
+    let s = Setup::new();
+    let id1 = s.campaign(); // milestones: [300, 300, 400]
+    let id2 = s.campaign();
+
+    // Empty vector when campaign has no pledges or does not exist
+    assert_eq!(s.client.get_active_pledges_for_campaign(&id1).len(), 0);
+    assert_eq!(s.client.get_active_pledges_for_campaign(&999_999).len(), 0);
+
+    let p1 = s.donor(1_000);
+    let p2 = s.donor(1_000);
+    let p3 = s.donor(1_000);
+    let p_other = s.donor(1_000);
+    let expiry = s.env.ledger().sequence() + 1_000;
+    s.token.approve(&p1, &s.client.address, &300, &expiry);
+    s.token.approve(&p2, &s.client.address, &100, &expiry);
+    s.token.approve(&p3, &s.client.address, &200, &expiry);
+    s.token.approve(&p_other, &s.client.address, &250, &expiry);
+
+    let pid1 = s.client.create_pledge(&p1, &id1, &300);
+    let pid2 = s.client.create_pledge(&p2, &id1, &100);
+    let pid3 = s.client.create_pledge(&p3, &id1, &200);
+    let pid_other = s.client.create_pledge(&p_other, &id2, &250);
+
+    // 3 pledges returned for id1, isolated from id2, requires no auth
+    let active_initial = s.client.get_active_pledges_for_campaign(&id1);
+    assert!(s.env.auths().is_empty());
+    assert_eq!(active_initial.len(), 3);
+    assert_eq!(active_initial.get(0).unwrap().pledge_id, pid1);
+    assert_eq!(active_initial.get(1).unwrap().pledge_id, pid2);
+    assert_eq!(active_initial.get(2).unwrap().pledge_id, pid3);
+
+    let active_id2 = s.client.get_active_pledges_for_campaign(&id2);
+    assert_eq!(active_id2.len(), 1);
+    assert_eq!(active_id2.get(0).unwrap().pledge_id, pid_other);
+
+    // Cancelling pid3 excludes it from active pledges
+    s.client.cancel_pledge(&p3, &pid3);
+    let after_cancel = s.client.get_active_pledges_for_campaign(&id1);
+    assert_eq!(after_cancel.len(), 2);
+    assert_eq!(after_cancel.get(0).unwrap().pledge_id, pid1);
+    assert_eq!(after_cancel.get(1).unwrap().pledge_id, pid2);
+
+    // Approving milestone 0 (300) with 0 escrow pulls proportionally from pid1 (300) and pid2 (100):
+    // pid1 share = 300 * 300 / 400 = 225 (75 remaining -> still active),
+    // pid2 share = 300 * 100 / 400 = 75 (25 remaining -> still active).
+    s.client.approve_milestone(&id1, &s.proof());
+    let after_partial = s.client.get_active_pledges_for_campaign(&id1);
+    assert_eq!(after_partial.len(), 2);
+    assert_eq!(after_partial.get(0).unwrap().pulled_amount, 225);
+    assert_eq!(after_partial.get(1).unwrap().pulled_amount, 75);
+
+    // Approving milestone 1 (300) with 0 escrow pulls remaining 75 from pid1 and 25 from pid2:
+    // need 200 direct escrow + 100 from pledges so both pledges are exhausted cleanly.
+    let direct = s.donor(200);
+    s.client.donate(&direct, &id1, &200);
+    s.client.approve_milestone(&id1, &s.proof());
+
+    // Exhausted pledges are excluded
+    assert_eq!(s.client.get_active_pledges_for_campaign(&id1).len(), 0);
+}
