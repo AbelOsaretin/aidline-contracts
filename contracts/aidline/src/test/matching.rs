@@ -372,3 +372,52 @@ fn deposit_sponsor_pool_succeeds_when_partially_funded() {
     assert_eq!(pool.remaining, 1_000_000);
     assert_eq!(s.token.balance(&sponsor), 0);
 }
+
+#[test]
+fn get_sponsor_pools_for_campaign_returns_all_active_pools() {
+    let s = Setup::new();
+    let id = s.campaign();
+    let sponsor_a = s.donor(2_000_000);
+    let sponsor_b = s.donor(3_000_000);
+
+    // No pools deposited yet (and unknown campaigns) return empty.
+    assert!(s.client.get_sponsor_pools_for_campaign(&id).is_empty());
+    assert!(s.client.get_sponsor_pools_for_campaign(&999_999).is_empty());
+
+    s.client
+        .deposit_sponsor_pool(&sponsor_a, &id, &5_000, &1_000_000);
+    s.client
+        .deposit_sponsor_pool(&sponsor_b, &id, &10_000, &2_000_000);
+
+    let pools = s.client.get_sponsor_pools_for_campaign(&id);
+    assert_eq!(pools.len(), 2);
+
+    let pool_a = pools.get(0).unwrap();
+    assert_eq!(pool_a.sponsor, sponsor_a);
+    assert_eq!(pool_a.campaign_id, id);
+    assert_eq!(pool_a.ratio_bps, 5_000);
+    assert_eq!(pool_a.deposited, 1_000_000);
+    assert_eq!(pool_a.status, SponsorPoolStatus::Active);
+
+    let pool_b = pools.get(1).unwrap();
+    assert_eq!(pool_b.sponsor, sponsor_b);
+    assert_eq!(pool_b.campaign_id, id);
+    assert_eq!(pool_b.ratio_bps, 10_000);
+    assert_eq!(pool_b.deposited, 2_000_000);
+    assert_eq!(pool_b.status, SponsorPoolStatus::Active);
+
+    // Returning one pool excludes it from active pools while retaining historical record.
+    s.pass_deadline();
+    s.client.return_sponsor_pool(&sponsor_a, &id);
+
+    let remaining_pools = s.client.get_sponsor_pools_for_campaign(&id);
+    assert_eq!(remaining_pools.len(), 1);
+    assert_eq!(remaining_pools.get(0).unwrap().sponsor, sponsor_b);
+    assert_eq!(
+        s.client.get_sponsor_pool(&id, &sponsor_a).unwrap().status,
+        SponsorPoolStatus::Returned
+    );
+
+    s.client.return_sponsor_pool(&sponsor_b, &id);
+    assert!(s.client.get_sponsor_pools_for_campaign(&id).is_empty());
+}
