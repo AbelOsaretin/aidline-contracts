@@ -3262,6 +3262,15 @@ impl Aidline {
         Ok(remaining.max(0))
     }
 
+    /// Returns the remaining fundable capacity (`goal - raised`, clamped at `0`)
+    /// before `campaign_id` reaches its funding goal.
+    ///
+    /// # Errors
+    /// - [`Error::CampaignNotFound`]: no campaign with `campaign_id` exists.
+    pub fn get_campaign_headroom(env: Env, campaign_id: u64) -> Result<i128, Error> {
+        Self::remaining_to_goal(env, campaign_id)
+    }
+
     /// Returns the next unreleased milestone index and its scheduled amount `(index, amount)`,
     /// or `None` if all milestones have been released.
     ///

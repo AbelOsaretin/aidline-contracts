@@ -539,6 +539,32 @@ fn remaining_to_goal_returns_campaign_not_found_for_unknown_id() {
 }
 
 #[test]
+fn get_campaign_headroom_tracks_remaining_fundable_capacity() {
+    let s = Setup::new();
+    let id = s.campaign(); // goal: 1000
+
+    // Before donations: full goal capacity remains, requires no auth
+    assert_eq!(s.client.get_campaign_headroom(&id), 1000);
+    assert!(s.env.auths().is_empty());
+
+    // After partial donation of 300: 700 remains
+    let donor = s.donor(1000);
+    s.client.donate(&donor, &id, &300);
+    assert_eq!(s.client.get_campaign_headroom(&id), 700);
+
+    // After reaching goal (1000 raised): 0 remains
+    s.client.donate(&donor, &id, &700);
+    assert_eq!(s.client.get_campaign_headroom(&id), 0);
+}
+
+#[test]
+fn get_campaign_headroom_returns_campaign_not_found_for_unknown_id() {
+    let s = Setup::new();
+    let res = s.client.try_get_campaign_headroom(&99_999);
+    assert_eq!(res, Err(Ok(Error::CampaignNotFound)));
+}
+
+#[test]
 fn next_milestone_returns_correct_milestone_across_approvals() {
     let s = Setup::new();
     let id = s.campaign(); // milestones: [300, 300, 400]
