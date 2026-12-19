@@ -3256,6 +3256,15 @@ impl Aidline {
         storage::verifier_stats(&env, &verifier)
     }
 
+    /// Returns the number of active (non-completed, non-cancelled) campaigns
+    /// currently assigned to `verifier`.
+    ///
+    /// Reads a single persistent counter entry in constant time with minimal
+    /// metering, returning `0` when `verifier` has no active campaigns.
+    pub fn get_verifier_campaign_count(env: Env, verifier: Address) -> u32 {
+        storage::active_campaigns(&env, &verifier)
+    }
+
     /// Returns the [`Campaign`] for `campaign_id`.
     ///
     /// # Errors
@@ -3404,6 +3413,19 @@ impl Aidline {
         };
         storage::milestone_due_dates(&env, campaign_id, campaign.deadline)
             .and_then(|dates| dates.get(index))
+    }
+
+    /// Returns `true` if `campaign_id`'s next unapproved milestone has passed
+    /// its due date while the campaign is still active.
+    ///
+    /// Returns `false` when the campaign is on schedule, has no per-milestone
+    /// due dates, or is no longer active (`Completed` or `Cancelled`).
+    ///
+    /// # Errors
+    /// - [`Error::CampaignNotFound`]: no campaign with `campaign_id` exists.
+    pub fn is_milestone_overdue(env: Env, campaign_id: u64) -> Result<bool, Error> {
+        let campaign = storage::campaign(&env, campaign_id)?;
+        Ok(Self::is_overdue(&env, &campaign))
     }
 
     /// Returns the total amount `donor` has contributed to `campaign_id`.

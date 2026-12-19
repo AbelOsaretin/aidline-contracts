@@ -64,7 +64,7 @@ See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for storage layout, events, and
 | `approve_milestone(campaign_id, proof_uri)` | campaign verifier | Releases the next milestone |
 | `cancel_campaign(caller, campaign_id)` | creator or admin | Stops the campaign and opens refunds |
 | `refund(donor, campaign_id)` | donor | Claims a pro rata refund after cancel or expiry |
-| `get_campaign`, `campaign_count`, `contribution_of`, `is_verifier`, `admin`, `token` | anyone | Read only views |
+| `get_campaign`, `campaign_count`, `contribution_of`, `is_verifier`, `get_verifier_campaign_count`, `is_milestone_overdue`, `admin`, `token` | anyone | Read only views |
 | `version` | anyone | Read-only semantic version string (`MAJOR.MINOR.PATCH`, e.g. `"0.1.0"`) from `Cargo.toml` for runtime introspection |
 
 Error codes are documented in the [Error Code Reference](docs/ERRORS.md) and defined in [`errors.rs`](contracts/aidline/src/errors.rs).
@@ -94,14 +94,11 @@ make bindings # generate TypeScript bindings package
 
 ### TypeScript bindings
 
-The frontend and backend use TypeScript bindings generated from the contract WASM:
+Both `aidline-frontend` and `aidline-backend` consume typed contract bindings generated directly from the compiled Soroban WASM so method signatures, structs, and error codes stay in sync with the contract:
 
 ```sh
-# Generate bindings into packages/aidline-bindings
-stellar contract bindings typescript \
-  --wasm target/wasm32v1-none/release/aidline.wasm \
-  --output-dir packages/aidline-bindings \
-  --overwrite
+# Build the contract WASM and generate bindings into packages/aidline-bindings
+make bindings
 
 # Build the npm package
 cd packages/aidline-bindings
@@ -109,7 +106,7 @@ npm install
 npm run build
 ```
 
-You can import and initialize the client in TypeScript:
+You can link or install the generated package locally (`file:../aidline-contracts/packages/aidline-bindings`) or download the `aidline-typescript-bindings` artifact from CI, then initialize the client in TypeScript:
 
 ```ts
 import { Client } from 'aidline-bindings';
@@ -121,7 +118,7 @@ const client = new Client({
 });
 ```
 
-CI automatically builds and uploads the latest bindings as the `aidline-typescript-bindings` workflow artifact on pushes to main.
+CI verifies TypeScript bindings generation and uploads the latest `aidline-typescript-bindings` workflow artifact on every pull request and push to `main`. See [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md#typescript-bindings) for full integration details.
 
 ### Deploy to testnet
 

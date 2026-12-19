@@ -63,7 +63,9 @@ stellar keys generate sponsor1 --network testnet --fund
   - [campaign_count](#campaign_count)
   - [contribution_of](#contribution_of)
   - [is_refundable](#is_refundable)
+  - [is_milestone_overdue](#is_milestone_overdue)
   - [is_verifier](#is_verifier)
+  - [get_verifier_campaign_count](#get_verifier_campaign_count)
   - [admin](#admin)
   - [token](#token)
   - [get_verifier_bond](#get_verifier_bond)
@@ -477,6 +479,19 @@ stellar contract invoke \
   --campaign_id 0
 ```
 
+### `is_milestone_overdue`
+
+Checks whether the campaign's next unapproved milestone has passed its due date while the campaign is still active.
+
+```sh
+stellar contract invoke \
+  --id $AIDLINE_CONTRACT_ID \
+  --source deployer \
+  --network testnet \
+  -- is_milestone_overdue \
+  --campaign_id 0
+```
+
 ### `is_verifier`
 
 Checks whether an address is currently a registered verifier.
@@ -488,6 +503,19 @@ stellar contract invoke \
   --network testnet \
   -- is_verifier \
   --who $(stellar keys address verifier1)
+```
+
+### `get_verifier_campaign_count`
+
+Returns the number of active campaigns currently assigned to a verifier.
+
+```sh
+stellar contract invoke \
+  --id $AIDLINE_CONTRACT_ID \
+  --source deployer \
+  --network testnet \
+  -- get_verifier_campaign_count \
+  --verifier $(stellar keys address verifier1)
 ```
 
 ### `admin`

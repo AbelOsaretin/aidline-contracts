@@ -408,3 +408,77 @@ fn get_milestone_due_date_returns_due_date_or_none() {
     // Unknown campaign returns None.
     assert_eq!(s.client.get_milestone_due_date(&999_999, &0), None);
 }
+
+#[test]
+fn is_milestone_overdue_returns_not_found_for_invalid_id() {
+    let s = Setup::new();
+    assert_eq!(
+        s.client.try_is_milestone_overdue(&999),
+        Err(Ok(Error::CampaignNotFound))
+    );
+}
+
+#[test]
+fn is_milestone_overdue_returns_false_without_due_dates() {
+    let s = Setup::new();
+    let id = s.campaign();
+    assert!(!s.client.is_milestone_overdue(&id));
+
+    s.pass_deadline();
+    assert!(!s.client.is_milestone_overdue(&id));
+}
+
+#[test]
+fn is_milestone_overdue_tracks_due_date_timestamps_and_progression() {
+    let s = Setup::new();
+    let now = s.env.ledger().timestamp();
+    let due_dates = vec![&s.env, now + 10 * DAY, now + 20 * DAY];
+    let milestones = vec![&s.env, 300, 700];
+
+    let id = s.client.create_campaign_with_due_dates(
+        &s.creator,
+        &s.beneficiary,
+        &s.verifier,
+        &s.token.address,
+        &CampaignKind::Emergency,
+        &String::from_str(&s.env, "ipfs://overdue-view"),
+        &(now + 30 * DAY),
+        &milestones,
+        &due_dates,
+    );
+
+    // Before and exactly at milestone 0 due date: not overdue.
+    assert!(!s.client.is_milestone_overdue(&id));
+    s.env.ledger().set_timestamp(now + 10 * DAY);
+    assert!(!s.client.is_milestone_overdue(&id));
+
+    // Strictly past milestone 0 due date while still unapproved: overdue.
+    s.env.ledger().set_timestamp(now + 10 * DAY + 1);
+    assert!(s.client.is_milestone_overdue(&id));
+
+    // On a fresh campaign, approving milestone 0 on time advances monitoring to milestone 1.
+    let id2 = s.client.create_campaign_with_due_dates(
+        &s.creator,
+        &s.beneficiary,
+        &s.verifier,
+        &s.token.address,
+        &CampaignKind::Emergency,
+        &String::from_str(&s.env, "ipfs://overdue-view-2"),
+        &(now + 40 * DAY),
+        &milestones,
+        &vec![&s.env, now + 15 * DAY, now + 25 * DAY],
+    );
+
+    let donor = s.donor(1_000);
+    s.client.donate(&donor, &id2, &1_000);
+    s.client.approve_milestone(&id2, &s.proof());
+    assert!(!s.client.is_milestone_overdue(&id2));
+
+    // Advance past milestone 1 due date: overdue becomes true.
+    s.env.ledger().set_timestamp(now + 25 * DAY + 1);
+    assert!(s.client.is_milestone_overdue(&id2));
+
+    // Once cancelled, the campaign is no longer active so overdue returns false.
+    s.client.cancel_campaign(&s.creator, &id2);
+    assert!(!s.client.is_milestone_overdue(&id2));
+}

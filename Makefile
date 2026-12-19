@@ -18,5 +18,5 @@ clean:
 wasm-hash:
 	./scripts/wasm-hash.sh
 
-bindings:
+bindings: build
 	stellar contract bindings typescript --wasm target/wasm32v1-none/release/aidline.wasm --output-dir packages/aidline-bindings --overwrite
