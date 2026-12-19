@@ -68,6 +68,8 @@ const SKIP_REASON_EXHAUSTED: u32 = 2;
 const SKIP_REASON_OVERFLOW: u32 = 3;
 /// Reason code: the pledging donor's wallet holds no tokens.
 const SKIP_REASON_INSUFFICIENT_BALANCE: u32 = 4;
+/// Reason code: the token contract rejected the `transfer_from` call.
+const SKIP_REASON_TRANSFER_FAILED: u32 = 5;
 
 /// Maximum duration (in seconds) for a one-time deadline extension (30 days).
 const MAX_DEADLINE_EXTENSION: u64 = 30 * 86_400;
@@ -607,6 +609,9 @@ impl Aidline {
     ///   or is zero.
     /// - [`Error::Unauthorized`]: `verifier` is already registered or is the
     ///   contract address itself.
+    /// - [`Error::TokenTransferFailed`]: transferring the bond from `verifier`
+    ///   to the contract failed (e.g. insufficient balance, missing
+    ///   authorization, or asset contract restrictions).
     pub fn register_with_bond(env: Env, verifier: Address, bond_amount: i128) -> Result<(), Error> {
         Self::ensure_current_schema(&env)?;
         verifier.require_auth();
@@ -624,13 +629,14 @@ impl Aidline {
             return Err(Error::Unauthorized);
         }
 
+        let mut bond_to_archive: Option<VerifierBond> = None;
         if let Some(existing_bond) = storage::verifier_bond(&env, &verifier) {
             match existing_bond.status {
                 BondStatus::Active | BondStatus::PendingWithdrawal => {
                     return Err(Error::Unauthorized);
                 }
                 BondStatus::Withdrawn | BondStatus::Slashed => {
-                    storage::archive_verifier_bond(&env, &verifier, &existing_bond);
+                    bond_to_archive = Some(existing_bond);
                 }
             }
         }
@@ -641,7 +647,11 @@ impl Aidline {
             &verifier,
             &env.current_contract_address(),
             bond_amount,
-        );
+        )?;
+
+        if let Some(existing_bond) = bond_to_archive {
+            storage::archive_verifier_bond(&env, &verifier, &existing_bond);
+        }
 
         let bond = VerifierBond {
             verifier: verifier.clone(),
@@ -716,6 +726,8 @@ impl Aidline {
     ///   status, or the remaining amount is zero.
     /// - [`Error::WithdrawDelayNotMet`]: the required delay since
     ///   deregistration has not yet elapsed.
+    /// - [`Error::TokenTransferFailed`]: transferring the bond back to
+    ///   `verifier` failed (e.g. asset contract freeze or transfer limit).
     pub fn withdraw_bond(env: Env, verifier: Address) -> Result<i128, Error> {
         verifier.require_auth();
         storage::bump_instance(&env);
@@ -756,7 +768,7 @@ impl Aidline {
             &env.current_contract_address(),
             &verifier,
             withdrawable,
-        );
+        )?;
 
         BondWithdrawn {
             verifier,
@@ -1701,6 +1713,9 @@ impl Aidline {
     /// - [`Error::CampaignExpired`]: campaign deadline has passed.
     /// - [`Error::MilestoneOverdue`]: a milestone is overdue.
     /// - [`Error::GoalExceeded`]: campaign is already fully funded.
+    /// - [`Error::TokenTransferFailed`]: transferring `accepted` tokens from
+    ///   `donor` failed (e.g. insufficient balance, missing authorization, or
+    ///   asset contract restrictions).
     pub fn donate(env: Env, donor: Address, campaign_id: u64, amount: i128) -> Result<i128, Error> {
         Self::ensure_current_schema(&env)?;
         donor.require_auth();
@@ -1731,7 +1746,7 @@ impl Aidline {
             &donor,
             &env.current_contract_address(),
             accepted,
-        );
+        )?;
 
         campaign.raised = campaign
             .raised
@@ -1776,6 +1791,9 @@ impl Aidline {
     /// - [`Error::GoalExceeded`]: campaign is already fully funded.
     /// - [`Error::SponsorPoolExists`]: a pool for this sponsor and campaign
     ///   already exists.
+    /// - [`Error::TokenTransferFailed`]: transferring `amount` tokens from
+    ///   `sponsor` failed (e.g. insufficient balance, missing authorization, or
+    ///   asset contract restrictions).
     pub fn deposit_sponsor_pool(
         env: Env,
         sponsor: Address,
@@ -1813,7 +1831,7 @@ impl Aidline {
             &sponsor,
             &env.current_contract_address(),
             amount,
-        );
+        )?;
 
         let pool = SponsorPool {
             sponsor: sponsor.clone(),
@@ -1956,6 +1974,8 @@ impl Aidline {
     /// - [`Error::CampaignNotFound`]: no campaign with `campaign_id` exists.
     /// - [`Error::PoolNotReturnable`]: campaign is still active and has not
     ///   yet expired, or the pool has already been returned.
+    /// - [`Error::TokenTransferFailed`]: returning `remaining` tokens to
+    ///   `sponsor` failed (e.g. asset contract restrictions).
     pub fn return_sponsor_pool(
         env: Env,
         sponsor: Address,
@@ -1989,7 +2009,7 @@ impl Aidline {
             &env.current_contract_address(),
             &sponsor,
             remaining,
-        );
+        )?;
 
         SponsorPoolReturned {
             campaign_id,
@@ -2128,6 +2148,8 @@ impl Aidline {
     /// # Errors
     /// - [`Error::CampaignNotFound`]: no campaign with `campaign_id` exists.
     /// - [`Error::NothingToClaim`]: nothing has vested since the last claim.
+    /// - [`Error::TokenTransferFailed`]: transferring vested tokens to the
+    ///   beneficiary failed (e.g. asset contract restrictions).
     pub fn claim_streamed(env: Env, campaign_id: u64) -> Result<i128, Error> {
         let campaign = storage::campaign(&env, campaign_id)?;
         campaign.beneficiary.require_auth();
@@ -2147,7 +2169,7 @@ impl Aidline {
             return Err(Error::NothingToClaim);
         }
 
-        Self::pay_beneficiaries(&env, &campaign, claimable);
+        Self::pay_beneficiaries(&env, &campaign, claimable)?;
         StreamClaimed {
             campaign_id,
             amount: claimable,
@@ -2301,6 +2323,8 @@ impl Aidline {
     ///   on this campaign.
     /// - [`Error::AdvanceExceedsEscrow`]: no funds are currently in escrow.
     /// - [`Error::InvalidAmount`]: emergency advance cap calculation overflows.
+    /// - [`Error::TokenTransferFailed`]: transferring the advance to the
+    ///   beneficiary failed (e.g. asset contract restrictions).
     pub fn emergency_fast_track(env: Env, campaign_id: u64) -> Result<i128, Error> {
         Self::ensure_current_schema(&env)?;
         let mut campaign = storage::campaign(&env, campaign_id)?;
@@ -2342,7 +2366,7 @@ impl Aidline {
         // Advance is the lesser of the 20% cap and available escrow.
         let advance = if available < cap { available } else { cap };
 
-        Self::pay_beneficiaries(&env, &campaign, advance);
+        Self::pay_beneficiaries(&env, &campaign, advance)?;
 
         // Record: advance is accounted as both released and emergency_advance.
         campaign.released += advance;
@@ -2377,6 +2401,8 @@ impl Aidline {
     /// - [`Error::CampaignNotActive`] / [`Error::CampaignExpired`]: campaign is not open.
     /// - [`Error::NoMilestonesLeft`]: all milestones have already been released.
     /// - [`Error::MilestoneNotFunded`]: raised funds insufficient to cover milestone.
+    /// - [`Error::TokenTransferFailed`]: transferring the milestone payout or
+    ///   platform fee failed (e.g. asset contract restrictions).
     pub fn approve_milestone_multisig(
         env: Env,
         campaign_id: u64,
@@ -2402,6 +2428,8 @@ impl Aidline {
     /// - [`Error::CampaignNotActive`] / [`Error::CampaignExpired`]: campaign is not open.
     /// - [`Error::NoMilestonesLeft`]: all milestones have already been released.
     /// - [`Error::MilestoneNotFunded`]: raised funds insufficient to cover the next milestone.
+    /// - [`Error::TokenTransferFailed`]: transferring the milestone payout or
+    ///   platform fee failed (e.g. asset contract restrictions).
     pub fn approve_milestone(env: Env, campaign_id: u64, proof_uri: String) -> Result<i128, Error> {
         if proof_uri.is_empty() || proof_uri.len() > MAX_PROOF_URI_LENGTH {
             return Err(Error::InvalidProofUri);
@@ -2638,7 +2666,7 @@ impl Aidline {
                     },
                 );
             } else {
-                Self::pay_beneficiaries(env, &campaign, beneficiary_payout);
+                Self::pay_beneficiaries(env, &campaign, beneficiary_payout)?;
                 immediate_beneficiary_payout = beneficiary_payout;
             }
         }
@@ -2653,7 +2681,7 @@ impl Aidline {
                 &env.current_contract_address(),
                 treasury_addr,
                 fee,
-            );
+            )?;
             fee_transferred = fee;
         }
 
@@ -2818,6 +2846,8 @@ impl Aidline {
     /// - [`Error::RefundNotAvailable`]: campaign is still active, not expired,
     ///   and no milestone is overdue.
     /// - [`Error::NothingToRefund`]: `donor` has no recorded contribution.
+    /// - [`Error::TokenTransferFailed`]: transferring the refund to `donor`
+    ///   failed (e.g. asset contract restrictions).
     pub fn refund(env: Env, donor: Address, campaign_id: u64) -> Result<i128, Error> {
         donor.require_auth();
         Self::execute_refund(&env, &donor, campaign_id)
@@ -2835,6 +2865,8 @@ impl Aidline {
     /// - [`Error::RefundNotAvailable`]: campaign is still active, not expired,
     ///   and no milestone is overdue.
     /// - [`Error::NothingToRefund`]: `donor` has no recorded contribution.
+    /// - [`Error::TokenTransferFailed`]: transferring the refund to `donor`
+    ///   failed (e.g. asset contract restrictions).
     pub fn refund_for(env: Env, donor: Address, campaign_id: u64) -> Result<i128, Error> {
         Self::execute_refund(&env, &donor, campaign_id)
     }
@@ -2848,7 +2880,7 @@ impl Aidline {
             &env.current_contract_address(),
             donor,
             amount,
-        );
+        )?;
 
         Refunded {
             campaign_id,
@@ -3507,35 +3539,61 @@ impl Aidline {
         Ok(())
     }
 
+    /// Executes a cross-contract `token::Client::transfer` using `try_transfer`
+    /// so Stellar Asset Contract failures (insufficient balance, missing
+    /// authorization, frozen trustline, or contract limits) propagate as
+    /// [`Error::TokenTransferFailed`] rather than an unhandled host panic.
+    ///
+    /// When this returns an error, any storage mutations made earlier in the
+    /// same contract invocation are rolled back atomically by the Soroban host.
+    fn safe_transfer(
+        env: &Env,
+        token: &Address,
+        from: &Address,
+        to: &Address,
+        amount: i128,
+    ) -> Result<(), Error> {
+        let client = token::Client::new(env, token);
+        match client.try_transfer(from, to, &amount) {
+            Ok(Ok(())) => Ok(()),
+            _ => Err(Error::TokenTransferFailed),
+        }
+    }
+
     /// Transfers `amount` tokens from `from` to `to` only when `amount > 0`,
-    /// avoiding zero-value cross-contract token calls.
+    /// avoiding zero-value cross-contract token calls and propagating any asset
+    /// contract failure as [`Error::TokenTransferFailed`].
     fn transfer_if_positive(
         env: &Env,
         token_addr: &Address,
         from: &Address,
         to: &Address,
         amount: i128,
-    ) {
+    ) -> Result<(), Error> {
         if amount > 0 {
-            token::Client::new(env, token_addr).transfer(from, to, &amount);
+            Self::safe_transfer(env, token_addr, from, to, amount)?;
         }
+        Ok(())
     }
 
     /// Pays `amount` out of escrow to the campaign's beneficiary, or splits it
     /// across its beneficiaries (Issue #116). Every share is rounded down and
     /// the leftover goes to the first beneficiary, so the payments always sum to
     /// exactly `amount`.
-    fn pay_beneficiaries(env: &Env, campaign: &Campaign, amount: i128) {
+    fn pay_beneficiaries(env: &Env, campaign: &Campaign, amount: i128) -> Result<(), Error> {
         if amount <= 0 {
-            return;
+            return Ok(());
         }
         let from = env.current_contract_address();
         let Some(list) = storage::beneficiaries(env, campaign.id) else {
-            Self::transfer_if_positive(env, &campaign.token, &from, &campaign.beneficiary, amount);
-            return;
+            return Self::transfer_if_positive(
+                env,
+                &campaign.token,
+                &from,
+                &campaign.beneficiary,
+                amount,
+            );
         };
-
-        let tok = token::Client::new(env, &campaign.token);
 
         let mut shares: Vec<i128> = Vec::new(env);
         let mut paid: i128 = 0;
@@ -3551,7 +3609,7 @@ impl Aidline {
                 share += dust;
             }
             if share > 0 {
-                tok.transfer(&from, &b.to, &share);
+                Self::safe_transfer(env, &campaign.token, &from, &b.to, share)?;
                 BeneficiaryPaid {
                     campaign_id: campaign.id,
                     recipient: b.to,
@@ -3560,6 +3618,7 @@ impl Aidline {
                 .publish(env);
             }
         }
+        Ok(())
     }
 
     /// Cancels `campaign` if its cancel votes have reached the threshold after
@@ -3792,8 +3851,21 @@ impl Aidline {
                 continue;
             }
 
-            // Transfer tokens from donor to contract.
-            tok.transfer_from(&contract_addr, &pledge.donor, &contract_addr, &pull);
+            // Transfer tokens from donor to contract using non-panicking `try_transfer_from`
+            // so asset contract failures skip the pledge cleanly without corrupting state.
+            if !matches!(
+                tok.try_transfer_from(&contract_addr, &pledge.donor, &contract_addr, &pull),
+                Ok(Ok(()))
+            ) {
+                PledgeSkipped {
+                    pledge_id: pledge.pledge_id,
+                    campaign_id,
+                    donor: pledge.donor.clone(),
+                    reason: SKIP_REASON_TRANSFER_FAILED,
+                }
+                .publish(env);
+                continue;
+            }
 
             // Update pledge record.
             pledge.pulled_amount += pull;

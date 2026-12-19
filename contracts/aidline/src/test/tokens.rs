@@ -763,3 +763,234 @@ proptest! {
         }
     }
 }
+
+// ─── Token transfer failure handling tests ───────────────────────────────────
+
+#[soroban_sdk::contracterror]
+#[derive(Copy, Clone, Debug, Eq, PartialEq)]
+#[repr(u32)]
+pub enum MockTokenError {
+    TransferRejected = 1,
+}
+
+#[contract]
+pub struct MockFailingToken;
+
+#[contractimpl]
+impl MockFailingToken {
+    pub fn mint(env: Env, to: Address, amount: i128) {
+        let key = (soroban_sdk::symbol_short!("bal"), to);
+        let prev: i128 = env.storage().instance().get(&key).unwrap_or(0);
+        env.storage().instance().set(&key, &(prev + amount));
+    }
+
+    pub fn set_fail_transfer(env: Env, fail: bool) {
+        env.storage()
+            .instance()
+            .set(&soroban_sdk::symbol_short!("fail_tx"), &fail);
+    }
+
+    pub fn set_fail_transfer_from(env: Env, fail: bool) {
+        env.storage()
+            .instance()
+            .set(&soroban_sdk::symbol_short!("fail_tf"), &fail);
+    }
+
+    pub fn balance(env: Env, id: Address) -> i128 {
+        env.storage()
+            .instance()
+            .get(&(soroban_sdk::symbol_short!("bal"), id))
+            .unwrap_or(0)
+    }
+
+    pub fn allowance(env: Env, from: Address, spender: Address) -> i128 {
+        env.storage()
+            .instance()
+            .get(&(soroban_sdk::symbol_short!("allow"), from, spender))
+            .unwrap_or(0)
+    }
+
+    pub fn approve(
+        env: Env,
+        from: Address,
+        spender: Address,
+        amount: i128,
+        _expiration_ledger: u32,
+    ) {
+        from.require_auth();
+        env.storage().instance().set(
+            &(soroban_sdk::symbol_short!("allow"), from, spender),
+            &amount,
+        );
+    }
+
+    pub fn transfer(
+        env: Env,
+        from: Address,
+        to: soroban_sdk::MuxedAddress,
+        amount: i128,
+    ) -> Result<(), MockTokenError> {
+        from.require_auth();
+        if env
+            .storage()
+            .instance()
+            .get(&soroban_sdk::symbol_short!("fail_tx"))
+            .unwrap_or(false)
+        {
+            return Err(MockTokenError::TransferRejected);
+        }
+        let from_key = (soroban_sdk::symbol_short!("bal"), from);
+        let from_bal: i128 = env.storage().instance().get(&from_key).unwrap_or(0);
+        if from_bal < amount {
+            return Err(MockTokenError::TransferRejected);
+        }
+        env.storage().instance().set(&from_key, &(from_bal - amount));
+        let to_addr = to.address();
+        let to_key = (soroban_sdk::symbol_short!("bal"), to_addr);
+        let to_bal: i128 = env.storage().instance().get(&to_key).unwrap_or(0);
+        env.storage().instance().set(&to_key, &(to_bal + amount));
+        Ok(())
+    }
+
+    pub fn transfer_from(
+        env: Env,
+        spender: Address,
+        from: Address,
+        to: Address,
+        amount: i128,
+    ) -> Result<(), MockTokenError> {
+        spender.require_auth();
+        if env
+            .storage()
+            .instance()
+            .get(&soroban_sdk::symbol_short!("fail_tf"))
+            .unwrap_or(false)
+        {
+            return Err(MockTokenError::TransferRejected);
+        }
+        let allow_key = (soroban_sdk::symbol_short!("allow"), from.clone(), spender);
+        let allowed: i128 = env.storage().instance().get(&allow_key).unwrap_or(0);
+        if allowed < amount {
+            return Err(MockTokenError::TransferRejected);
+        }
+        let from_key = (soroban_sdk::symbol_short!("bal"), from);
+        let from_bal: i128 = env.storage().instance().get(&from_key).unwrap_or(0);
+        if from_bal < amount {
+            return Err(MockTokenError::TransferRejected);
+        }
+        env.storage()
+            .instance()
+            .set(&allow_key, &(allowed - amount));
+        env.storage().instance().set(&from_key, &(from_bal - amount));
+        let to_key = (soroban_sdk::symbol_short!("bal"), to);
+        let to_bal: i128 = env.storage().instance().get(&to_key).unwrap_or(0);
+        env.storage().instance().set(&to_key, &(to_bal + amount));
+        Ok(())
+    }
+}
+
+#[test]
+fn donate_with_insufficient_balance_returns_token_transfer_failed_and_rolls_back() {
+    let s = Setup::new();
+    let id = s.campaign();
+    let poor_donor = s.donor(50);
+
+    let res = s.client.try_donate(&poor_donor, &id, &200);
+    assert_eq!(res, Err(Ok(Error::TokenTransferFailed)));
+
+    let c = s.client.get_campaign(&id);
+    assert_eq!(c.raised, 0);
+    assert_eq!(s.client.contribution_of(&id, &poor_donor), 0);
+    assert!(s.client.donors(&id, &0, &10).is_empty());
+    assert_eq!(s.token.balance(&s.client.address), 0);
+    assert_eq!(s.token.balance(&poor_donor), 50);
+}
+
+#[test]
+fn mock_token_transfer_failures_roll_back_storage_atomically() {
+    let s = Setup::new();
+    let mock_id = s.env.register(MockFailingToken, ());
+    let mock_tok = MockFailingTokenClient::new(&s.env, &mock_id);
+    s.client.add_allowed_token(&mock_id);
+
+    let id = s.client.create_campaign(
+        &s.creator,
+        &s.beneficiary,
+        &s.verifier,
+        &mock_id,
+        &CampaignKind::Emergency,
+        &String::from_str(&s.env, "ipfs://mock-token"),
+        &(s.env.ledger().timestamp() + 30 * DAY),
+        &vec![&s.env, 300, 700],
+    );
+
+    let donor = Address::generate(&s.env);
+    let sponsor = Address::generate(&s.env);
+    let pledger = Address::generate(&s.env);
+    mock_tok.mint(&donor, &1_000);
+    mock_tok.mint(&sponsor, &1_000_000);
+    mock_tok.mint(&pledger, &500);
+
+    // Failed donate leaves campaign and contribution state untouched.
+    mock_tok.set_fail_transfer(&true);
+    assert_eq!(
+        s.client.try_donate(&donor, &id, &300),
+        Err(Ok(Error::TokenTransferFailed))
+    );
+    assert_eq!(s.client.get_campaign(&id).raised, 0);
+    assert_eq!(s.client.contribution_of(&id, &donor), 0);
+
+    // Failed sponsor pool deposit leaves no pool stored.
+    assert_eq!(
+        s.client
+            .try_deposit_sponsor_pool(&sponsor, &id, &5_000, &1_000_000),
+        Err(Ok(Error::TokenTransferFailed))
+    );
+    assert!(s.client.get_sponsor_pool(&id, &sponsor).is_none());
+
+    // Restore transfers, fund donor donation, and create a pledge.
+    mock_tok.set_fail_transfer(&false);
+    s.client.donate(&donor, &id, &300);
+    let expiry = s.env.ledger().sequence() + 1_000;
+    mock_tok.approve(&pledger, &s.client.address, &300, &expiry);
+    let pledge_id = s.client.create_pledge(&pledger, &id, &300);
+
+    // If transfer_from fails during milestone release, the pledge is skipped without
+    // mutating its pulled_amount, while direct escrow still funds the milestone.
+    mock_tok.set_fail_transfer_from(&true);
+    assert_eq!(s.client.approve_milestone(&id, &s.proof()), 300);
+    let pledge = s.client.get_pledge(&pledge_id).unwrap();
+    assert_eq!(pledge.pulled_amount, 0);
+    assert!(pledge.active);
+
+    // Fund milestone 1 and force outbound transfer failure on approve_milestone:
+    // campaign state and escrow balances remain rolled back.
+    s.client.donate(&donor, &id, &700);
+    mock_tok.set_fail_transfer(&true);
+    assert_eq!(
+        s.client.try_approve_milestone(&id, &s.proof()),
+        Err(Ok(Error::TokenTransferFailed))
+    );
+    let c_after_fail = s.client.get_campaign(&id);
+    assert_eq!(c_after_fail.released, 300);
+    assert_eq!(c_after_fail.milestones_released, 1);
+    assert_eq!(c_after_fail.status, CampaignStatus::Active);
+    assert_eq!(mock_tok.balance(&s.beneficiary), 300);
+    assert_eq!(mock_tok.balance(&s.client.address), 700);
+
+    // Failed outbound refund rolls back contribution zeroing so donor can retry.
+    s.client.cancel_campaign(&s.creator, &id);
+    assert_eq!(
+        s.client.try_refund(&donor, &id),
+        Err(Ok(Error::TokenTransferFailed))
+    );
+    assert_eq!(s.client.contribution_of(&id, &donor), 1_000);
+    assert_eq!(mock_tok.balance(&s.client.address), 700);
+
+    // Once transfer recovers, refund succeeds cleanly.
+    mock_tok.set_fail_transfer(&false);
+    assert_eq!(s.client.refund(&donor, &id), 700);
+    assert_eq!(s.client.contribution_of(&id, &donor), 0);
+    assert_eq!(mock_tok.balance(&donor), 700);
+    assert_eq!(mock_tok.balance(&s.client.address), 0);
+}

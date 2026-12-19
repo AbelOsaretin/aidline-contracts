@@ -126,4 +126,7 @@ pub enum Error {
 
     // Verifier reassignment
     VerifierCannotBeBeneficiary = 67,
+
+    // Token transfer handling
+    TokenTransferFailed = 68,
 }
