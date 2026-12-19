@@ -225,6 +225,15 @@ All entity-scoped events use a standardized topic layout: `(action_symbol, prima
 
 The backend indexer reads these to build campaign pages, donor histories and impact reports without scanning contract storage. See [docs/EVENTS.md](EVENTS.md) for the complete reference of all event structs, topic structures, data payloads, and emitting functions.
 
+### Wallet & Indexer Query Pattern: `Refunded` Events
+
+The `Refunded` event places `donor` in `Topic 2` (`(symbol_short!("refunded"), campaign_id, donor)` with `amount` as the single-value data payload). Because Stellar RPC `getEvents` supports wildcard matching per topic segment (`"*"`), wallets and indexers can fetch a donor's complete refund history across every campaign in a single query without enumerating campaigns:
+
+- **All refunds for a donor across all campaigns**: filter topics as `[Symbol("refunded"), "*", Address(donor)]` (XDR-encoded `Symbol("refunded")`, wildcard `"*"`, and XDR-encoded `Address(donor)`).
+- **Single campaign refund for a donor**: filter topics as `[Symbol("refunded"), u64(campaign_id), Address(donor)]`.
+
+In both cases, the event `value` decodes directly to the refunded `i128` token amount.
+
 ## Design decisions
 
 **Donations accept up to the remaining goal amount.** A donation exceeding the remaining goal accepts `min(amount, goal - raised)`, transfers only that accepted amount into escrow, and returns it. Once a campaign is fully funded (`raised == goal`), subsequent donations reject with `GoalExceeded`. This keeps milestone math exact without rejecting generous donors.

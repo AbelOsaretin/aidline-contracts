@@ -369,3 +369,60 @@ fn sweep_dust_recovers_abandoned_rounding_dust_and_protects_obligations() {
     // Repeated sweep finds 0 surplus.
     assert_eq!(s.client.sweep_dust(&treasury), 0);
 }
+
+#[test]
+fn refunded_event_supports_donor_topic_wildcard_lookup() {
+    use soroban_sdk::{Symbol, TryFromVal, Val, symbol_short, xdr::ContractEventBody};
+
+    let s = Setup::new();
+    let id1 = s.campaign();
+    let id2 = s.campaign();
+
+    let donor_a = s.donor(1_000);
+    let donor_b = s.donor(1_000);
+    s.client.donate(&donor_a, &id1, &200);
+    s.client.donate(&donor_b, &id1, &400);
+    s.client.donate(&donor_a, &id2, &350);
+
+    s.client.cancel_campaign(&s.creator, &id1);
+    s.client.cancel_campaign(&s.creator, &id2);
+
+    assert_eq!(s.client.refund(&donor_a, &id1), 200);
+    assert_eq!(s.client.refund(&donor_b, &id1), 400);
+    assert_eq!(s.client.refund(&donor_a, &id2), 350);
+
+    let find_donor_refunds = |target_donor: &Address| -> std::vec::Vec<(u64, i128)> {
+        s.env
+            .events()
+            .all()
+            .filter_by_contract(&s.client.address)
+            .events()
+            .iter()
+            .filter_map(|ev| {
+                let ContractEventBody::V0(body) = &ev.body;
+                if body.topics.len() != 3 {
+                    return None;
+                }
+                if Symbol::try_from_val(&s.env, &body.topics[0]) != Ok(symbol_short!("refunded")) {
+                    return None;
+                }
+                let topic2_val = Val::try_from_val(&s.env, &body.topics[2]).ok()?;
+                let donor = Address::try_from_val(&s.env, &topic2_val).ok()?;
+                if &donor != target_donor {
+                    return None;
+                }
+                let topic1_val = Val::try_from_val(&s.env, &body.topics[1]).ok()?;
+                let campaign_id = u64::try_from_val(&s.env, &topic1_val).ok()?;
+                let data_val = Val::try_from_val(&s.env, &body.data).ok()?;
+                let amount = i128::try_from_val(&s.env, &data_val).ok()?;
+                Some((campaign_id, amount))
+            })
+            .collect()
+    };
+
+    assert_eq!(
+        find_donor_refunds(&donor_a).as_slice(),
+        &[(id1, 200), (id2, 350)]
+    );
+    assert_eq!(find_donor_refunds(&donor_b).as_slice(), &[(id1, 400)]);
+}
