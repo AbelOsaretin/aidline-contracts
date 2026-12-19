@@ -6,6 +6,18 @@
 //! milestone at a time, after the campaign's verifier confirms the work was
 //! done. If a campaign is cancelled or runs out of time, donors can reclaim
 //! their share of whatever has not been released yet.
+//!
+//! # Crate interface for external consumers
+//!
+//! External Rust crates (such as integration test suites and the fuzz harness
+//! in `fuzz/fuzz_targets/fuzz_contract.rs`) can import the contract type,
+//! Soroban client, error enum, and domain types directly from the crate root:
+//!
+//! - [`Aidline`]: Contract entry point struct (`#[contract]`).
+//! - [`AidlineClient`] and [`AidlineArgs`]: Client and argument builders
+//!   generated at the crate root by `#[contract]` / `#[contractimpl]`.
+//! - [`Error`]: Typed contract error enum returned by fallible entry points.
+//! - Domain types and status bitflags re-exported from the internal types module.
 
 mod errors;
 mod events;
@@ -22,11 +34,14 @@ use soroban_sdk::{
     Address, BytesN, ContractExecutable, Env, String, Vec, contract, contractimpl, token,
 };
 
+/// Typed contract error enum returned by fallible [`Aidline`] entry points.
 pub use errors::Error;
+/// Public domain types and campaign status bitflags for external consumers.
 pub use types::{
     Beneficiary, BondStatus, Campaign, CampaignKind, CampaignStatus, PendingApproval, Pledge,
-    QueuedAction, RejectionReason, Role, SponsorPool, SponsorPoolStatus, Stream, TimelockedAction,
-    VerifierBond, VerifierStats,
+    QueuedAction, RejectionReason, Role, STATUS_FLAG_ACTIVE, STATUS_FLAG_CANCELLED,
+    STATUS_FLAG_COMPLETED, STATUS_FLAG_EXPIRED, SponsorPool, SponsorPoolStatus, Stream,
+    TimelockedAction, VerifierBond, VerifierStats,
 };
 
 use events::{
@@ -110,6 +125,11 @@ const MAX_DONORS_PAGE_LIMIT: u32 = 50;
 const EMERGENCY_ADVANCE_BPS: i128 = 2_000; // 20% in basis points
 const BPS_DENOM: i128 = 10_000;
 
+/// Aidline Soroban escrow contract.
+///
+/// The `#[contract]` macro generates [`AidlineClient`] and [`AidlineArgs`] at
+/// the crate root so external crates (integration tests and the fuzz harness)
+/// can invoke contract entry points via `aidline::{Aidline, AidlineClient}`.
 #[contract]
 pub struct Aidline;
 
