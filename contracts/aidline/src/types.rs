@@ -23,6 +23,36 @@ pub enum CampaignStatus {
     Expired,
 }
 
+/// Bitflag values for the compact `u32` campaign status bitmap stored under
+/// [`DataKey::CampaignStatus`].
+pub const STATUS_FLAG_ACTIVE: u32 = 1 << 0;
+pub const STATUS_FLAG_COMPLETED: u32 = 1 << 1;
+pub const STATUS_FLAG_CANCELLED: u32 = 1 << 2;
+pub const STATUS_FLAG_EXPIRED: u32 = 1 << 3;
+
+impl CampaignStatus {
+    /// Encodes this status variant as a single-bit `u32` bitmap flag.
+    pub const fn to_bitmap(self) -> u32 {
+        match self {
+            Self::Active => STATUS_FLAG_ACTIVE,
+            Self::Completed => STATUS_FLAG_COMPLETED,
+            Self::Cancelled => STATUS_FLAG_CANCELLED,
+            Self::Expired => STATUS_FLAG_EXPIRED,
+        }
+    }
+
+    /// Decodes a `u32` status bitmap flag into a [`CampaignStatus`].
+    pub const fn from_bitmap(bits: u32) -> Option<Self> {
+        match bits {
+            STATUS_FLAG_ACTIVE => Some(Self::Active),
+            STATUS_FLAG_COMPLETED => Some(Self::Completed),
+            STATUS_FLAG_CANCELLED => Some(Self::Cancelled),
+            STATUS_FLAG_EXPIRED => Some(Self::Expired),
+            _ => None,
+        }
+    }
+}
+
 /// Structured reason codes for a verifier rejecting a pending milestone (Issue #161).
 #[contracttype]
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -330,4 +360,6 @@ pub enum DataKey {
     VerifierStats(Address),
     /// Sponsors that deposited a matching pool for `campaign_id`.
     CampaignSponsors(u64),
+    /// Compact `u32` status bitmap for lightweight read-only status checks.
+    CampaignStatus(u64),
 }

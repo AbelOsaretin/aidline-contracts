@@ -2,8 +2,8 @@ use soroban_sdk::{Address, Env, String, Vec};
 
 use crate::errors::Error;
 use crate::types::{
-    Beneficiary, Campaign, DataKey, PendingApproval, Pledge, QueuedAction, Role, SponsorPool,
-    Stream, VerifierBond, VerifierStats,
+    Beneficiary, Campaign, CampaignStatus, DataKey, PendingApproval, Pledge, QueuedAction, Role,
+    SponsorPool, Stream, VerifierBond, VerifierStats,
 };
 
 /// Average Stellar Mainnet ledger close rate (~5 seconds per ledger):
@@ -271,6 +271,7 @@ pub fn bump_campaign_ttl(env: &Env, id: u64) -> Result<(), Error> {
     let campaign = campaign(env, id)?;
     extend_milestone_due_dates_ttl(env, id, campaign.deadline);
     for key in [
+        DataKey::CampaignStatus(id),
         DataKey::Beneficiaries(id),
         DataKey::MilestoneStreamDays(id),
         DataKey::CampaignDonors(id),
@@ -285,11 +286,12 @@ pub fn bump_campaign_ttl(env: &Env, id: u64) -> Result<(), Error> {
     Ok(())
 }
 
-/// Stores a newly created campaign and extends its TTL.
+/// Stores a newly created campaign, its status bitmap, and extends their TTLs.
 pub fn create_campaign(env: &Env, campaign: &Campaign) {
     let key = DataKey::Campaign(campaign.id);
     env.storage().persistent().set(&key, campaign);
     bump(env, &key);
+    set_campaign_status(env, campaign.id, campaign.status);
 }
 
 /// Writes back a campaign loaded with [`campaign`] earlier in the same call.
@@ -299,6 +301,27 @@ pub fn save_campaign(env: &Env, campaign: &Campaign) {
     env.storage()
         .persistent()
         .set(&DataKey::Campaign(campaign.id), campaign);
+}
+
+/// Writes the compact `u32` status bitmap for `id` and extends its TTL.
+pub fn set_campaign_status(env: &Env, id: u64, status: CampaignStatus) {
+    let key = DataKey::CampaignStatus(id);
+    env.storage().persistent().set(&key, &status.to_bitmap());
+    bump(env, &key);
+}
+
+/// Reads the campaign's stored status from the compact bitmap entry when
+/// present, avoiding full [`Campaign`] deserialization. Falls back to loading
+/// [`Campaign`] if the bitmap entry is absent (e.g. legacy pre-upgrade state).
+pub fn campaign_status(env: &Env, id: u64) -> Result<CampaignStatus, Error> {
+    let key = DataKey::CampaignStatus(id);
+    if let Some(bits) = env.storage().persistent().get::<DataKey, u32>(&key) {
+        bump(env, &key);
+        if let Some(status) = CampaignStatus::from_bitmap(bits) {
+            return Ok(status);
+        }
+    }
+    Ok(campaign(env, id)?.status)
 }
 
 pub fn verifier_stats(env: &Env, who: &Address) -> VerifierStats {
@@ -827,6 +850,7 @@ pub fn remove_campaign_state(env: &Env, campaign: &Campaign) {
 
     for key in [
         DataKey::Campaign(id),
+        DataKey::CampaignStatus(id),
         DataKey::MilestoneDueDates(id),
         DataKey::Beneficiaries(id),
         DataKey::MilestoneStreamDays(id),

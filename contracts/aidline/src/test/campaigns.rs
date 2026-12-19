@@ -640,7 +640,7 @@ fn archive_campaign_blocks_while_streams_or_sponsor_pools_unsettled() {
     );
     let sponsor = s.donor(2_000_000);
     s.client
-        .deposit_sponsor_pool(&sponsor, &id, &5_000, &1_000_000, &1_000_000);
+        .deposit_sponsor_pool(&sponsor, &id, &5_000, &1_000_000);
     let donor = s.donor(1_000);
     s.client.donate(&donor, &id, &1_000);
 
@@ -668,5 +668,105 @@ fn archive_campaign_blocks_while_streams_or_sponsor_pools_unsettled() {
     assert_eq!(
         s.client.try_get_campaign(&id),
         Err(Ok(Error::CampaignNotFound))
+    );
+}
+
+#[test]
+fn get_campaign_status_matches_lifecycle_states_and_saves_budget() {
+    let s = Setup::new();
+    let id_active = s.campaign();
+    let id_completed = s.campaign();
+    let id_cancelled = s.campaign();
+
+    // Active status matches full campaign read.
+    assert_eq!(
+        s.client.get_campaign_status(&id_active),
+        CampaignStatus::Active
+    );
+    assert_eq!(
+        s.client.get_campaign_status(&id_active),
+        s.client.get_campaign(&id_active).status
+    );
+
+    // Completed status after all milestones are released.
+    let donor = s.donor(1_000);
+    s.client.donate(&donor, &id_completed, &1_000);
+    s.client.approve_milestone(&id_completed, &s.proof());
+    s.client.approve_milestone(&id_completed, &s.proof());
+    s.client.approve_milestone(&id_completed, &s.proof());
+    assert_eq!(
+        s.client.get_campaign_status(&id_completed),
+        CampaignStatus::Completed
+    );
+    assert_eq!(
+        s.client.get_campaign_status(&id_completed),
+        s.client.get_campaign(&id_completed).status
+    );
+
+    // Cancelled status after creator cancellation.
+    s.client.cancel_campaign(&s.creator, &id_cancelled);
+    assert_eq!(
+        s.client.get_campaign_status(&id_cancelled),
+        CampaignStatus::Cancelled
+    );
+    assert_eq!(
+        s.client.get_campaign_status(&id_cancelled),
+        s.client.get_campaign(&id_cancelled).status
+    );
+
+    // Non-existent campaign returns CampaignNotFound.
+    assert_eq!(
+        s.client.try_get_campaign_status(&999),
+        Err(Ok(Error::CampaignNotFound))
+    );
+
+    // Stored status remains Active after deadline passes (unlike effective_status).
+    s.pass_deadline();
+    assert_eq!(
+        s.client.get_campaign_status(&id_active),
+        s.client.get_campaign(&id_active).status
+    );
+    assert_eq!(
+        s.client.effective_status(&id_active),
+        CampaignStatus::Expired
+    );
+
+    // Legacy fallback when the bitmap entry is absent still resolves status.
+    s.env.as_contract(&s.client.address, || {
+        s.env
+            .storage()
+            .persistent()
+            .remove(&crate::types::DataKey::CampaignStatus(id_completed));
+    });
+    assert_eq!(
+        s.client.get_campaign_status(&id_completed),
+        CampaignStatus::Completed
+    );
+
+    // Archived campaigns remove their status bitmap and return CampaignNotFound.
+    s.client.archive_campaign(&id_cancelled);
+    assert_eq!(
+        s.client.try_get_campaign_status(&id_cancelled),
+        Err(Ok(Error::CampaignNotFound))
+    );
+
+    // Reading the bitmap consumes strictly less CPU and memory than full struct load.
+    s.env.cost_estimate().budget().reset_default();
+    let _ = s.client.get_campaign_status(&id_active);
+    let status_cpu = s.env.cost_estimate().budget().cpu_instruction_cost();
+    let status_mem = s.env.cost_estimate().budget().memory_bytes_cost();
+
+    s.env.cost_estimate().budget().reset_default();
+    let _ = s.client.get_campaign(&id_active);
+    let full_cpu = s.env.cost_estimate().budget().cpu_instruction_cost();
+    let full_mem = s.env.cost_estimate().budget().memory_bytes_cost();
+
+    assert!(
+        status_cpu < full_cpu,
+        "expected status CPU ({status_cpu}) < full campaign CPU ({full_cpu})"
+    );
+    assert!(
+        status_mem < full_mem,
+        "expected status memory ({status_mem}) < full campaign memory ({full_mem})"
     );
 }

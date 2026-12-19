@@ -280,8 +280,7 @@ fn test_sponsor_matching_properties_contract_integration() {
             &vec![&s.env, goal],
         );
 
-        s.client
-            .deposit_sponsor_pool(&sponsor, &id, &ratio, &cap, &cap);
+        s.client.deposit_sponsor_pool(&sponsor, &id, &ratio, &cap);
         let initial_pool = s.client.get_sponsor_pool(&id, &sponsor).unwrap();
         assert_eq!(initial_pool.deposited, cap);
         assert_eq!(initial_pool.remaining, cap);
@@ -354,9 +353,9 @@ fn test_accounting_invariants_across_random_call_sequences() {
         let pool_cap_0 = 1_000_000i128;
         let pool_cap_1 = 1_000_000i128;
         s.client
-            .deposit_sponsor_pool(&sponsor, &c0, &5_000, &pool_cap_0, &pool_cap_0);
+            .deposit_sponsor_pool(&sponsor, &c0, &5_000, &pool_cap_0);
         s.client
-            .deposit_sponsor_pool(&sponsor, &c1, &10_000, &pool_cap_1, &pool_cap_1);
+            .deposit_sponsor_pool(&sponsor, &c1, &10_000, &pool_cap_1);
 
         // Track escrow per campaign
         let mut escrow = [0i128, 0i128];

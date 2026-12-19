@@ -1,4 +1,5 @@
 use super::*;
+use soroban_sdk::{TryFromVal, Val, symbol_short};
 
 // ─── Issue #3 Tests: Exact-goal donations ─────────────────────────────────────
 
@@ -66,4 +67,59 @@ fn two_donors_reach_goal_exactly_campaign_fully_funded() {
     let released = s.client.approve_milestone(&id, &s.proof());
     assert_eq!(released, 500);
     assert_eq!(s.token.balance(&s.beneficiary), 500);
+}
+
+#[test]
+fn partial_donation_clamps_to_headroom_and_emits_accepted_amount() {
+    let s = Setup::new();
+    let id = s.campaign(); // goal 1000
+    let donor1 = s.donor(1_000);
+    let donor2 = s.donor(500);
+
+    // Raise 950 first so 50 of goal headroom remains.
+    assert_eq!(s.client.donate(&donor1, &id, &950), 950);
+    assert_eq!(s.client.remaining_to_goal(&id), 50);
+
+    // Donor2 offers 100: only 50 is transferred, returned, credited, and emitted.
+    let accepted = s.client.donate(&donor2, &id, &100);
+    let events = s.env.events().all().filter_by_contract(&s.client.address);
+    assert_eq!(accepted, 50);
+    assert_eq!(s.token.balance(&donor2), 450);
+    assert_eq!(s.token.balance(&s.client.address), 1_000);
+
+    // Verify the Donated event carries the accepted amount (50), not offered (100).
+    assert!(
+        events.events().iter().any(|ev| {
+            let soroban_sdk::xdr::ContractEventBody::V0(body) = &ev.body;
+            if body.topics.len() != 3 {
+                return false;
+            }
+            let topic0 = soroban_sdk::Symbol::try_from_val(&s.env, &body.topics[0]);
+            let topic1 = Val::try_from_val(&s.env, &body.topics[1])
+                .ok()
+                .and_then(|v| u64::try_from_val(&s.env, &v).ok());
+            let topic2 = Address::try_from_val(&s.env, &body.topics[2]);
+            let data = Val::try_from_val(&s.env, &body.data)
+                .ok()
+                .and_then(|v| i128::try_from_val(&s.env, &v).ok());
+            topic0 == Ok(symbol_short!("donated"))
+                && topic1 == Some(id)
+                && topic2 == Ok(donor2.clone())
+                && data == Some(50)
+        }),
+        "expected Donated event with accepted amount 50"
+    );
+
+    let campaign = s.client.get_campaign(&id);
+    assert_eq!(campaign.raised, campaign.goal);
+    assert_eq!(campaign.raised, 1_000);
+    assert_eq!(s.client.remaining_to_goal(&id), 0);
+    assert_eq!(s.client.contribution_of(&id, &donor2), 50);
+
+    // Subsequent donation fails with GoalExceeded once raised == goal.
+    let donor3 = s.donor(100);
+    assert_eq!(
+        s.client.try_donate(&donor3, &id, &10),
+        Err(Ok(Error::GoalExceeded))
+    );
 }

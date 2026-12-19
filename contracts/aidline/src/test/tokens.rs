@@ -107,6 +107,94 @@ fn campaigns_with_different_tokens_operate_side_by_side() {
     assert_eq!(usdc.balance(&s.client.address), 0);
 }
 
+#[test]
+fn multi_token_fast_track_and_governance_token_bonds_are_isolated() {
+    let s = Setup::new();
+    let env = &s.env;
+
+    // Deploy two distinct SAC tokens (USDC and XLM) and allowlist both.
+    let usdc_sac = env.register_stellar_asset_contract_v2(s.admin.clone());
+    let usdc_addr = usdc_sac.address();
+    let usdc = TokenClient::new(env, &usdc_addr);
+
+    let xlm_sac = env.register_stellar_asset_contract_v2(s.admin.clone());
+    let xlm_addr = xlm_sac.address();
+    let xlm = TokenClient::new(env, &xlm_addr);
+
+    s.client.add_allowed_token(&usdc_addr);
+    s.client.add_allowed_token(&xlm_addr);
+
+    // Bonded verifier posts bond in the contract governance token (`s.token`),
+    // independent of which token a campaign raises in.
+    let bond_amt = 1_000;
+    let bonded_verifier = s.bonded_verifier(bond_amt, bond_amt);
+    assert_eq!(s.token.balance(&s.client.address), bond_amt);
+    assert_eq!(usdc.balance(&s.client.address), 0);
+    assert_eq!(xlm.balance(&s.client.address), 0);
+
+    // Campaign 1 raises in USDC; Campaign 2 raises in XLM.
+    let deadline = env.ledger().timestamp() + 30 * DAY;
+    let usdc_campaign = s.client.create_campaign(
+        &s.creator,
+        &s.beneficiary,
+        &bonded_verifier,
+        &usdc_addr,
+        &CampaignKind::Emergency,
+        &String::from_str(env, "ipfs://usdc-relief"),
+        &deadline,
+        &vec![env, 500, 500],
+    );
+    let xlm_campaign = s.client.create_campaign(
+        &s.creator,
+        &s.beneficiary,
+        &bonded_verifier,
+        &xlm_addr,
+        &CampaignKind::Climate,
+        &String::from_str(env, "ipfs://xlm-climate"),
+        &deadline,
+        &vec![env, 800],
+    );
+
+    let usdc_donor = Address::generate(env);
+    let xlm_donor = Address::generate(env);
+    StellarAssetClient::new(env, &usdc_addr).mint(&usdc_donor, &2_000);
+    StellarAssetClient::new(env, &xlm_addr).mint(&xlm_donor, &2_000);
+
+    s.client.donate(&usdc_donor, &usdc_campaign, &1_000);
+    s.client.donate(&xlm_donor, &xlm_campaign, &400);
+
+    // Emergency fast-track on the USDC campaign pays out in USDC (20% of 1000 = 200).
+    let advance = s.client.emergency_fast_track(&usdc_campaign);
+    assert_eq!(advance, 200);
+    assert_eq!(usdc.balance(&s.beneficiary), 200);
+    assert_eq!(usdc.balance(&s.client.address), 800);
+    assert_eq!(xlm.balance(&s.beneficiary), 0);
+    assert_eq!(xlm.balance(&s.client.address), 400);
+    assert_eq!(s.token.balance(&s.client.address), bond_amt);
+
+    // Approving milestone 0 on USDC campaign transfers only the remaining 300 USDC.
+    assert_eq!(s.client.approve_milestone(&usdc_campaign, &s.proof()), 500);
+    assert_eq!(usdc.balance(&s.beneficiary), 500);
+    assert_eq!(usdc.balance(&s.client.address), 500);
+
+    // Complete USDC campaign and cancel XLM campaign; refunds stay isolated in XLM.
+    assert_eq!(s.client.approve_milestone(&usdc_campaign, &s.proof()), 500);
+    assert_eq!(usdc.balance(&s.beneficiary), 1_000);
+    assert_eq!(usdc.balance(&s.client.address), 0);
+
+    s.client.cancel_campaign(&s.creator, &xlm_campaign);
+    assert_eq!(s.client.refund(&xlm_donor, &xlm_campaign), 400);
+    assert_eq!(xlm.balance(&xlm_donor), 2_000);
+    assert_eq!(xlm.balance(&s.client.address), 0);
+
+    // Verifier deregisters and withdraws bond in the governance token untouched.
+    s.client
+        .deregister_verifier(&bonded_verifier, &bonded_verifier);
+    assert_eq!(s.client.withdraw_bond(&bonded_verifier), bond_amt);
+    assert_eq!(s.token.balance(&bonded_verifier), bond_amt);
+    assert_eq!(s.token.balance(&s.client.address), 0);
+}
+
 // =============================================================================
 // Read-only view function tests
 // =============================================================================

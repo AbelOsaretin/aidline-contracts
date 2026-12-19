@@ -8,20 +8,19 @@ fn pool_config_is_validated() {
     let id = s.campaign();
     let sponsor = s.donor(10_000_000);
 
-    for (ratio, cap, amount) in [
-        (0, 1_000_000, 1_000_000),
-        (10_001, 1_000_000, 1_000_000),
-        (5_000, 0, 0),
-        (5_000, 1_000_000, 999_999),
-        (5_000, -5, -5),
-        (5_000, 10, 10),
-        (5_000, 999_999, 999_999),
+    for (ratio, amount) in [
+        (0, 1_000_000),
+        (10_001, 1_000_000),
+        (5_000, 0),
+        (5_000, -5),
+        (5_000, 10),
+        (5_000, 999_999),
     ] {
         assert_eq!(
             s.client
-                .try_deposit_sponsor_pool(&sponsor, &id, &ratio, &cap, &amount),
+                .try_deposit_sponsor_pool(&sponsor, &id, &ratio, &amount),
             Err(Ok(Error::InvalidMatchingConfig)),
-            "ratio {ratio}, cap {cap}, amount {amount}"
+            "ratio {ratio}, amount {amount}"
         );
     }
     assert_eq!(s.token.balance(&sponsor), 10_000_000);
@@ -35,18 +34,19 @@ fn sponsor_pool_below_minimum_is_rejected_and_exact_minimum_succeeds() {
 
     assert_eq!(
         s.client
-            .try_deposit_sponsor_pool(&sponsor, &id, &5_000, &10, &10),
+            .try_deposit_sponsor_pool(&sponsor, &id, &5_000, &10),
         Err(Ok(Error::InvalidMatchingConfig))
     );
     assert_eq!(
         s.client
-            .try_deposit_sponsor_pool(&sponsor, &id, &5_000, &999_999, &999_999),
+            .try_deposit_sponsor_pool(&sponsor, &id, &5_000, &999_999),
         Err(Ok(Error::InvalidMatchingConfig))
     );
 
     s.client
-        .deposit_sponsor_pool(&sponsor, &id, &5_000, &1_000_000, &1_000_000);
+        .deposit_sponsor_pool(&sponsor, &id, &5_000, &1_000_000);
     let pool = s.client.get_sponsor_pool(&id, &sponsor).unwrap();
+    assert_eq!(pool.cap, 1_000_000);
     assert_eq!(pool.deposited, 1_000_000);
     assert_eq!(pool.remaining, 1_000_000);
     assert_eq!(s.token.balance(&sponsor), 1_000_000);
@@ -58,7 +58,7 @@ fn pool_needs_an_open_campaign() {
     let sponsor = s.donor(10_000_000);
     assert_eq!(
         s.client
-            .try_deposit_sponsor_pool(&sponsor, &9, &5_000, &1_000_000, &1_000_000),
+            .try_deposit_sponsor_pool(&sponsor, &9, &5_000, &1_000_000),
         Err(Ok(Error::CampaignNotFound))
     );
 
@@ -66,7 +66,7 @@ fn pool_needs_an_open_campaign() {
     s.pass_deadline();
     assert_eq!(
         s.client
-            .try_deposit_sponsor_pool(&sponsor, &id, &5_000, &1_000_000, &1_000_000),
+            .try_deposit_sponsor_pool(&sponsor, &id, &5_000, &1_000_000),
         Err(Ok(Error::CampaignExpired))
     );
 }
@@ -77,10 +77,10 @@ fn a_sponsor_can_only_open_one_pool_per_campaign() {
     let id = s.campaign();
     let sponsor = s.donor(10_000_000);
     s.client
-        .deposit_sponsor_pool(&sponsor, &id, &5_000, &1_000_000, &1_000_000);
+        .deposit_sponsor_pool(&sponsor, &id, &5_000, &1_000_000);
     assert_eq!(
         s.client
-            .try_deposit_sponsor_pool(&sponsor, &id, &5_000, &1_000_000, &1_000_000),
+            .try_deposit_sponsor_pool(&sponsor, &id, &5_000, &1_000_000),
         Err(Ok(Error::SponsorPoolExists))
     );
     assert_eq!(s.token.balance(&sponsor), 9_000_000);
@@ -93,7 +93,7 @@ fn matching_credits_the_campaign_at_the_pool_ratio() {
     let sponsor = s.donor(10_000_000);
     let donor = s.donor(1_000);
     s.client
-        .deposit_sponsor_pool(&sponsor, &id, &5_000, &1_000_000, &1_000_000);
+        .deposit_sponsor_pool(&sponsor, &id, &5_000, &1_000_000);
 
     s.client.donate(&donor, &id, &200);
     assert_eq!(s.client.apply_matching(&sponsor, &id, &donor, &200), 100);
@@ -111,7 +111,7 @@ fn matching_ignores_donors_who_never_donated() {
     let sponsor = s.donor(10_000_000);
     let stranger = s.donor(1_000);
     s.client
-        .deposit_sponsor_pool(&sponsor, &id, &10_000, &1_000_000, &1_000_000);
+        .deposit_sponsor_pool(&sponsor, &id, &10_000, &1_000_000);
 
     assert_eq!(s.client.apply_matching(&sponsor, &id, &stranger, &400), 0);
     let pool = s.client.get_sponsor_pool(&id, &sponsor).unwrap();
@@ -126,7 +126,7 @@ fn matching_is_capped_to_the_actual_donation_and_cannot_repeat() {
     let sponsor = s.donor(10_000_000);
     let donor = s.donor(1_000);
     s.client
-        .deposit_sponsor_pool(&sponsor, &id, &10_000, &1_000_000, &1_000_000);
+        .deposit_sponsor_pool(&sponsor, &id, &10_000, &1_000_000);
 
     s.client.donate(&donor, &id, &100);
     // Claims 400 but only 100 was donated.
@@ -155,7 +155,7 @@ fn matching_stops_at_the_pool_cap() {
     let sponsor = s.donor(10_000_000);
     let donor = s.donor(2_000_000);
     s.client
-        .deposit_sponsor_pool(&sponsor, &id, &10_000, &1_000_000, &1_000_000);
+        .deposit_sponsor_pool(&sponsor, &id, &10_000, &1_000_000);
 
     s.client.donate(&donor, &id, &1_500_000);
     assert_eq!(
@@ -175,7 +175,7 @@ fn matching_never_pushes_a_campaign_past_its_goal() {
     let sponsor = s.donor(10_000_000);
     let donor = s.donor(2_000);
     s.client
-        .deposit_sponsor_pool(&sponsor, &id, &10_000, &1_000_000, &1_000_000);
+        .deposit_sponsor_pool(&sponsor, &id, &10_000, &1_000_000);
 
     s.client.donate(&donor, &id, &900);
     assert_eq!(s.client.apply_matching(&sponsor, &id, &donor, &900), 100);
@@ -188,8 +188,7 @@ fn matching_a_tiny_donation_rounds_to_nothing() {
     let id = s.campaign();
     let sponsor = s.donor(10_000_000);
     let donor = s.donor(100);
-    s.client
-        .deposit_sponsor_pool(&sponsor, &id, &1, &1_000_000, &1_000_000);
+    s.client.deposit_sponsor_pool(&sponsor, &id, &1, &1_000_000);
     assert_eq!(s.client.apply_matching(&sponsor, &id, &donor, &1), 0);
 }
 
@@ -216,7 +215,7 @@ fn pool_cannot_be_returned_while_the_campaign_is_open() {
     let id = s.campaign();
     let sponsor = s.donor(10_000_000);
     s.client
-        .deposit_sponsor_pool(&sponsor, &id, &5_000, &1_000_000, &1_000_000);
+        .deposit_sponsor_pool(&sponsor, &id, &5_000, &1_000_000);
     assert_eq!(
         s.client.try_return_sponsor_pool(&sponsor, &id),
         Err(Ok(Error::PoolNotReturnable))
@@ -230,7 +229,7 @@ fn unmatched_pool_balance_returns_to_the_sponsor_after_the_deadline() {
     let sponsor = s.donor(10_000_000);
     let donor = s.donor(1_000);
     s.client
-        .deposit_sponsor_pool(&sponsor, &id, &5_000, &1_000_000, &1_000_000);
+        .deposit_sponsor_pool(&sponsor, &id, &5_000, &1_000_000);
     s.client.donate(&donor, &id, &200);
     s.client.apply_matching(&sponsor, &id, &donor, &200);
 
