@@ -1189,16 +1189,7 @@ impl Aidline {
         if deadline <= env.ledger().timestamp() {
             return Err(Error::DeadlineInPast);
         }
-        if milestones.is_empty() || milestones.len() > MAX_MILESTONES {
-            return Err(Error::InvalidMilestones);
-        }
-        let mut goal: i128 = 0;
-        for amount in milestones.iter() {
-            if amount <= 0 {
-                return Err(Error::InvalidMilestones);
-            }
-            goal = goal.checked_add(amount).ok_or(Error::InvalidMilestones)?;
-        }
+        let goal = Self::validate_milestones(&milestones)?;
 
         let id = storage::next_campaign_id(&env);
         let primary_verifier = verifiers.get(0).unwrap();
@@ -1267,6 +1258,7 @@ impl Aidline {
         if milestone_due_dates.len() != milestones.len() {
             return Err(Error::InvalidMilestones);
         }
+        Self::validate_milestones(&milestones)?;
 
         let now = env.ledger().timestamp();
         let mut prev_due = 0u64;
@@ -3548,6 +3540,22 @@ impl Aidline {
         } else {
             Err(Error::Unauthorized)
         }
+    }
+
+    /// Validates that `milestones` contains between 1 and [`MAX_MILESTONES`]
+    /// strictly positive amounts and returns their checked sum.
+    fn validate_milestones(milestones: &Vec<i128>) -> Result<i128, Error> {
+        if milestones.is_empty() || milestones.len() > MAX_MILESTONES {
+            return Err(Error::InvalidMilestones);
+        }
+        let mut goal: i128 = 0;
+        for amount in milestones.iter() {
+            if amount <= 0 {
+                return Err(Error::InvalidMilestones);
+            }
+            goal = goal.checked_add(amount).ok_or(Error::InvalidMilestones)?;
+        }
+        Ok(goal)
     }
 
     /// Transitions an active campaign to `Cancelled`, settles running streams,

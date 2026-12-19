@@ -770,3 +770,108 @@ fn get_campaign_status_matches_lifecycle_states_and_saves_budget() {
         "expected status memory ({status_mem}) < full campaign memory ({full_mem})"
     );
 }
+
+#[test]
+fn rejects_zero_negative_empty_and_oversized_milestone_vectors() {
+    let s = Setup::new();
+    let now = s.env.ledger().timestamp();
+    let future = now + 30 * DAY;
+    let uri = String::from_str(&s.env, "ipfs://milestone-bounds");
+
+    // Zero at index 0, zero at end of 2, zero at index 2 of 3, and negative amounts.
+    let bad_vectors = [
+        vec![&s.env],
+        vec![&s.env, 0],
+        vec![&s.env, 100, 0],
+        vec![&s.env, 100, 200, 0],
+        vec![&s.env, -50],
+        vec![&s.env, 100, -1],
+    ];
+
+    for milestones in bad_vectors.iter() {
+        assert_eq!(
+            s.client.try_create_campaign(
+                &s.creator,
+                &s.beneficiary,
+                &s.verifier,
+                &s.token.address,
+                &CampaignKind::Climate,
+                &uri,
+                &future,
+                milestones,
+            ),
+            Err(Ok(Error::InvalidMilestones))
+        );
+
+        let mut due_dates = soroban_sdk::Vec::new(&s.env);
+        for i in 0..milestones.len() {
+            due_dates.push_back(now + ((i as u64) + 1) * DAY);
+        }
+        assert_eq!(
+            s.client.try_create_campaign_with_due_dates(
+                &s.creator,
+                &s.beneficiary,
+                &s.verifier,
+                &s.token.address,
+                &CampaignKind::Climate,
+                &uri,
+                &future,
+                milestones,
+                &due_dates,
+            ),
+            Err(Ok(Error::InvalidMilestones))
+        );
+    }
+
+    // 20 milestones (exact MAX_MILESTONES) succeeds, 21 milestones is rejected.
+    let mut twenty_milestones = soroban_sdk::Vec::new(&s.env);
+    let mut twenty_dates = soroban_sdk::Vec::new(&s.env);
+    for i in 0..20u64 {
+        twenty_milestones.push_back(100);
+        twenty_dates.push_back(now + (i + 1) * DAY);
+    }
+    assert!(
+        s.client
+            .try_create_campaign(
+                &s.creator,
+                &s.beneficiary,
+                &s.verifier,
+                &s.token.address,
+                &CampaignKind::Climate,
+                &uri,
+                &future,
+                &twenty_milestones,
+            )
+            .is_ok()
+    );
+
+    twenty_milestones.push_back(100);
+    twenty_dates.push_back(now + 21 * DAY);
+    assert_eq!(
+        s.client.try_create_campaign(
+            &s.creator,
+            &s.beneficiary,
+            &s.verifier,
+            &s.token.address,
+            &CampaignKind::Climate,
+            &uri,
+            &future,
+            &twenty_milestones,
+        ),
+        Err(Ok(Error::InvalidMilestones))
+    );
+    assert_eq!(
+        s.client.try_create_campaign_with_due_dates(
+            &s.creator,
+            &s.beneficiary,
+            &s.verifier,
+            &s.token.address,
+            &CampaignKind::Climate,
+            &uri,
+            &future,
+            &twenty_milestones,
+            &twenty_dates,
+        ),
+        Err(Ok(Error::InvalidMilestones))
+    );
+}
