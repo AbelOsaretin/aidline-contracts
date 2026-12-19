@@ -34,7 +34,8 @@ use events::{
     AdminProposed, BeneficiaryPaid, BondRequirementUpdated, BondSlashed, BondWithdrawDelayUpdated,
     BondWithdrawn, CampaignArchived, CampaignCancelled, CampaignCancelledWithReason,
     CampaignCreated, CampaignExtended, CancelVoteWithdrawn, CancelVoted, ContractPaused,
-    ContractUnpaused, ContractUpgraded, Donated, EmergencyAdvanceReleased, MatchingApplied,
+    ContractUnpaused, ContractUpgraded, Donated, DustSwept, EmergencyAdvanceReleased,
+    MatchingApplied,
     MetadataUpdated, Migrated, MilestoneApproved, MilestoneBlocked, MilestoneFinalized,
     MilestoneProposed, MilestoneRejected, MilestoneReleased, PlatformFeeUpdated, PledgeCancelled,
     PledgeCreated, PledgePulled, PledgeSettlement, PledgeSkipped, Refunded, RoleGranted,
@@ -497,6 +498,48 @@ impl Aidline {
         storage::bump_instance(&env);
         storage::set_treasury(&env, &treasury);
         TreasuryUpdated { treasury }.publish(&env);
+    }
+
+    /// Sweeps surplus contract token balance (such as rounding dust left over
+    /// after all refunds on finalized campaigns have been claimed) to `to`.
+    ///
+    /// Only the admin may call this. Computes total active contract obligations
+    /// (unreleased campaign escrow, slashed recovery reserves, unclaimed
+    /// streams, active sponsor pools, and active or pending-withdrawal verifier
+    /// bonds) and restricts the transfer strictly to
+    /// `actual_balance - obligations` (clamped at `0`). Emits [`DustSwept`]
+    /// and returns the amount swept.
+    ///
+    /// # Errors
+    /// - [`Error::Unauthorized`]: caller is not the admin, or `to` is the
+    ///   contract address itself.
+    /// - [`Error::TokenTransferFailed`]: transferring the surplus dust to `to`
+    ///   failed.
+    pub fn sweep_dust(env: Env, to: Address) -> Result<i128, Error> {
+        storage::admin(&env).require_auth();
+        storage::bump_instance(&env);
+        if to == env.current_contract_address() {
+            return Err(Error::Unauthorized);
+        }
+
+        let token_addr = storage::token(&env);
+        let actual_balance =
+            token::Client::new(&env, &token_addr).balance(&env.current_contract_address());
+        let obligations = Self::compute_total_obligations(&env, &token_addr);
+        let surplus = (actual_balance - obligations).max(0);
+
+        if surplus > 0 {
+            Self::safe_transfer(
+                &env,
+                &token_addr,
+                &env.current_contract_address(),
+                &to,
+                surplus,
+            )?;
+        }
+
+        DustSwept { to, amount: surplus }.publish(&env);
+        Ok(surplus)
     }
 
     // ─── Token Allowlist (admin only) ─────────────────────────────────────────
