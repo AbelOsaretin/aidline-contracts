@@ -241,6 +241,8 @@ fn pledge_pulls_only_unfunded_milestone_delta() {
 
 #[test]
 fn donor_can_cancel_pledge() {
+    use soroban_sdk::{Symbol, TryFromVal, Val, symbol_short};
+
     let s = Setup::new();
     let id = s.campaign();
     let donor = s.donor(1_000);
@@ -251,7 +253,29 @@ fn donor_can_cancel_pledge() {
     assert!(s.client.get_pledge(&pledge_id).unwrap().active);
 
     s.client.cancel_pledge(&donor, &pledge_id);
-    assert!(!s.env.events().all().events().is_empty());
+
+    let events = s.env.events().all().filter_by_contract(&s.client.address);
+    assert!(
+        events.events().iter().any(|ev| {
+            let soroban_sdk::xdr::ContractEventBody::V0(body) = &ev.body;
+            if body.topics.len() != 3 {
+                return false;
+            }
+            let topic0 = Symbol::try_from_val(&s.env, &body.topics[0]);
+            let topic1 = Val::try_from_val(&s.env, &body.topics[1])
+                .ok()
+                .and_then(|v| u64::try_from_val(&s.env, &v).ok());
+            let topic2 = Address::try_from_val(&s.env, &body.topics[2]);
+            let data = Val::try_from_val(&s.env, &body.data)
+                .ok()
+                .and_then(|v| u64::try_from_val(&s.env, &v).ok());
+            topic0 == Ok(symbol_short!("pl_canc"))
+                && topic1 == Some(id)
+                && topic2 == Ok(donor.clone())
+                && data == Some(pledge_id)
+        }),
+        "expected PledgeCancelled event with pledge_id, campaign_id, and donor"
+    );
 
     let pledge = s.client.get_pledge(&pledge_id).unwrap();
     assert!(!pledge.active);

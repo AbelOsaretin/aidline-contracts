@@ -180,6 +180,41 @@ fn deadline_extension_requires_creator_auth() {
     assert!(res.is_err());
 }
 
+fn assert_milestone_rejected_event(
+    s: &Setup,
+    campaign_id: u64,
+    index: u32,
+    reason: u32,
+    details_uri: &String,
+) {
+    use soroban_sdk::{Symbol, TryFromVal, Val, symbol_short};
+
+    let events = s.env.events().all().filter_by_contract(&s.client.address);
+    assert!(
+        events.events().iter().any(|ev| {
+            let soroban_sdk::xdr::ContractEventBody::V0(body) = &ev.body;
+            if body.topics.len() != 3 {
+                return false;
+            }
+            let topic0 = Symbol::try_from_val(&s.env, &body.topics[0]);
+            let topic1 = Val::try_from_val(&s.env, &body.topics[1])
+                .ok()
+                .and_then(|v| u64::try_from_val(&s.env, &v).ok());
+            let topic2 = Val::try_from_val(&s.env, &body.topics[2])
+                .ok()
+                .and_then(|v| u32::try_from_val(&s.env, &v).ok());
+            let data = Val::try_from_val(&s.env, &body.data)
+                .ok()
+                .and_then(|v| <(Address, u32, String)>::try_from_val(&s.env, &v).ok());
+            topic0 == Ok(symbol_short!("ml_rej"))
+                && topic1 == Some(campaign_id)
+                && topic2 == Some(index)
+                && data == Some((s.verifier.clone(), reason, details_uri.clone()))
+        }),
+        "MilestoneRejected event with expected topics and payload not emitted"
+    );
+}
+
 #[test]
 fn verifier_can_reject_milestone_with_reason() {
     let s = Setup::new();
@@ -195,12 +230,7 @@ fn verifier_can_reject_milestone_with_reason() {
     ] {
         let res = s.client.try_reject_milestone(&id, &reason, &details_uri);
         assert_eq!(res, Ok(Ok(())));
-
-        // Verify event was emitted
-        assert!(
-            !s.env.events().all().events().is_empty(),
-            "MilestoneRejected event not emitted"
-        );
+        assert_milestone_rejected_event(&s, id, 0, reason, &details_uri);
     }
 
     // Verify no state change to funds, milestone progress, or Active status for non-fraud reasons
@@ -214,20 +244,33 @@ fn verifier_can_reject_milestone_with_reason() {
 
 #[test]
 fn reject_milestone_with_fraud_detected_cancels_campaign() {
+    use soroban_sdk::{Symbol, TryFromVal, Val, symbol_short};
+
     let s = Setup::new();
     let id = s.campaign();
     let donor = s.donor(1000);
     s.client.donate(&donor, &id, &500);
 
+    let fraud_code = crate::RejectionReason::FraudDetected as u32;
     let details_uri = String::from_str(&s.env, "ipfs://fraud-evidence");
-    s.client.reject_milestone(
-        &id,
-        &(crate::RejectionReason::FraudDetected as u32),
-        &details_uri,
-    );
+    s.client.reject_milestone(&id, &fraud_code, &details_uri);
+
+    assert_milestone_rejected_event(&s, id, 0, fraud_code, &details_uri);
+
+    let events = s.env.events().all().filter_by_contract(&s.client.address);
     assert!(
-        !s.env.events().all().events().is_empty(),
-        "MilestoneRejected and CampaignCancelled events should be emitted"
+        events.events().iter().any(|ev| {
+            let soroban_sdk::xdr::ContractEventBody::V0(body) = &ev.body;
+            if body.topics.len() != 2 {
+                return false;
+            }
+            let topic0 = Symbol::try_from_val(&s.env, &body.topics[0]);
+            let topic1 = Val::try_from_val(&s.env, &body.topics[1])
+                .ok()
+                .and_then(|v| u64::try_from_val(&s.env, &v).ok());
+            topic0 == Ok(symbol_short!("canceled")) && topic1 == Some(id)
+        }),
+        "CampaignCancelled event should be emitted on fraud rejection"
     );
 
     let c = s.client.get_campaign(&id);

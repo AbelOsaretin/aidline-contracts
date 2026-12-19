@@ -548,3 +548,48 @@ fn set_bond_requirement_emits_bond_requirement_updated_event() {
         "expected BondRequirementUpdated event with (500, 1_000)"
     );
 }
+
+#[test]
+fn set_bond_withdraw_delay_emits_event() {
+    use soroban_sdk::{Symbol, TryFromVal, Val, symbol_short};
+
+    let s = Setup::new();
+    let seven_days = 7 * DAY; // 604_800
+
+    s.client.set_bond_withdraw_delay(&seven_days);
+
+    let events = s.env.events().all().filter_by_contract(&s.client.address);
+    assert!(
+        events.events().iter().any(|ev| {
+            let soroban_sdk::xdr::ContractEventBody::V0(body) = &ev.body;
+            if body.topics.len() != 1 {
+                return false;
+            }
+            let topic0 = Symbol::try_from_val(&s.env, &body.topics[0]);
+            let data = Val::try_from_val(&s.env, &body.data)
+                .ok()
+                .and_then(|v| <(u64, u64)>::try_from_val(&s.env, &v).ok());
+            topic0 == Ok(symbol_short!("bd_dly")) && data == Some((0, seven_days))
+        }),
+        "expected BondWithdrawDelayUpdated event with old=0, new=604800"
+    );
+
+    let fourteen_days = 14 * DAY;
+    s.client.set_bond_withdraw_delay(&fourteen_days);
+
+    let events = s.env.events().all().filter_by_contract(&s.client.address);
+    assert!(
+        events.events().iter().any(|ev| {
+            let soroban_sdk::xdr::ContractEventBody::V0(body) = &ev.body;
+            if body.topics.len() != 1 {
+                return false;
+            }
+            let topic0 = Symbol::try_from_val(&s.env, &body.topics[0]);
+            let data = Val::try_from_val(&s.env, &body.data)
+                .ok()
+                .and_then(|v| <(u64, u64)>::try_from_val(&s.env, &v).ok());
+            topic0 == Ok(symbol_short!("bd_dly")) && data == Some((seven_days, fourteen_days))
+        }),
+        "expected BondWithdrawDelayUpdated event with old=604800, new=1209600"
+    );
+}
