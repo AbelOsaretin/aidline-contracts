@@ -2563,8 +2563,14 @@ impl Aidline {
         proof_uri: String,
     ) -> Result<i128, Error> {
         let campaign_id = campaign.id;
+        let already_paid = if index == 0 {
+            campaign.emergency_advance
+        } else {
+            0
+        };
+        let remaining = milestone_amount.saturating_sub(already_paid);
         let total_pledged_pulled =
-            Self::pull_pledges(env, campaign_id, milestone_amount, &mut campaign);
+            Self::pull_pledges(env, campaign_id, remaining, &mut campaign);
 
         PledgeSettlement {
             campaign_id,
@@ -2572,13 +2578,6 @@ impl Aidline {
             total_pledged_pulled,
         }
         .publish(env);
-
-        let already_paid = if index == 0 {
-            campaign.emergency_advance
-        } else {
-            0
-        };
-        let remaining = milestone_amount.saturating_sub(already_paid);
 
         let available = campaign.raised - campaign.released;
         if available < remaining {
@@ -3625,27 +3624,36 @@ impl Aidline {
         }
     }
 
-    /// Pull pledge funds proportionally toward `milestone_amount`.
+    /// Pull pledge funds proportionally toward the unfunded portion of
+    /// `milestone_requirement`.
     ///
     /// Returns the total amount actually pulled from pledges.
     ///
     /// Algorithm:
-    /// 1. Collect all active pledges for the campaign.
-    /// 2. Compute total remaining pledge capacity.
-    /// 3. For each pledge compute its proportional share of `milestone_amount`.
-    /// 4. Clamp to: min(share, pledge.remaining, allowance).
+    /// 1. Compute available escrow (`campaign.raised - campaign.released`) and
+    ///    unfunded requirement (`needed = milestone_requirement.saturating_sub(available)`).
+    ///    If `needed == 0`, return `0` without pulling from pledges.
+    /// 2. Collect all active pledges for the campaign and total remaining pledge capacity.
+    /// 3. For each pledge compute its proportional share of `needed`.
+    /// 4. Clamp to: min(share, pledge.remaining, allowance, balance, headroom).
     /// 5. If pull > 0, transfer and record contribution.
     /// 6. If allowance == 0 or pull == 0, emit PledgeSkipped.
     ///
-    /// Rounding: each share is `milestone_amount * pledge.remaining / total_remaining`,
+    /// Rounding: each share is `needed * pledge.remaining / total_remaining`,
     /// using integer division truncated toward zero. Any unallocated remainder
-    /// stays in the milestone's direct-donation funding.
+    /// stays in the milestone's existing funded balance.
     fn pull_pledges(
         env: &Env,
         campaign_id: u64,
-        milestone_amount: i128,
+        milestone_requirement: i128,
         campaign: &mut Campaign,
     ) -> i128 {
+        let available = campaign.raised - campaign.released;
+        let needed = milestone_requirement.saturating_sub(available);
+        if needed <= 0 {
+            return 0;
+        }
+
         let tok = token::Client::new(env, &campaign.token);
         let contract_addr = env.current_contract_address();
 
@@ -3673,7 +3681,7 @@ impl Aidline {
             return 0;
         }
 
-        // Phase 2: pull proportionally.
+        // Phase 2: pull proportionally toward `needed`.
         let mut total_pulled: i128 = 0;
 
         for mut pledge in active_pledges.iter() {
@@ -3685,8 +3693,8 @@ impl Aidline {
 
             let pledge_remaining = pledge.pledged_amount - pledge.pulled_amount;
 
-            // Proportional share: milestone_amount * pledge_remaining / total_remaining.
-            let numerator = match milestone_amount.checked_mul(pledge_remaining) {
+            // Proportional share: needed * pledge_remaining / total_remaining.
+            let numerator = match needed.checked_mul(pledge_remaining) {
                 Some(n) => n,
                 None => {
                     PledgeSkipped {

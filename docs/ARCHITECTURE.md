@@ -384,10 +384,10 @@ Funds are pulled inside `approve_milestone` after the verifier's signature is ve
 
 ### Proportional allocation
 
-Given a set of active pledges `[p1, p2, …, pN]` and a milestone amount `M`, each pledge's share is:
+Given a set of active pledges `[p1, p2, …, pN]` and an unfunded milestone requirement `needed = max(0, M - (raised - released))` (where `M` is the remaining unpaid milestone amount), if `needed == 0` no pledges are pulled; otherwise each pledge's share is:
 
 ```
-share_i = M * p_i.remaining / total_remaining
+share_i = needed * p_i.remaining / total_remaining
 ```
 
 where `total_remaining = sum of all p_i.remaining` for active pledges.
