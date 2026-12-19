@@ -32,6 +32,7 @@ fn every_persistent_key_is_extended_by_the_call_that_writes_it() {
     let s = Setup::new();
     let id = s.campaign();
     assert_extended(&s, DataKey::Campaign(id));
+    assert_extended(&s, DataKey::CampaignStatus(id));
     assert_extended(&s, DataKey::Verifier(s.verifier.clone()));
     assert_extended(&s, DataKey::AllowedToken(s.token.address.clone()));
 

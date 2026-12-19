@@ -2609,6 +2609,7 @@ impl Aidline {
         campaign.last_approval_time = env.ledger().timestamp();
         if campaign.milestones_released == campaign.milestones.len() {
             campaign.status = CampaignStatus::Completed;
+            storage::set_campaign_status(env, campaign_id, campaign.status);
             storage::remove_milestone_due_dates(env, campaign_id);
             Self::close_verifier_assignments(env, &campaign.verifiers);
             Self::bump_all_verifiers(env, &campaign.verifiers, |s| s.campaigns_completed += 1);
@@ -3105,6 +3106,15 @@ impl Aidline {
         storage::campaign(&env, campaign_id)
     }
 
+    /// Returns the stored [`CampaignStatus`] for `campaign_id` using the
+    /// lightweight status bitmap without deserializing the full [`Campaign`].
+    ///
+    /// # Errors
+    /// - [`Error::CampaignNotFound`]: no campaign with `campaign_id` exists.
+    pub fn get_campaign_status(env: Env, campaign_id: u64) -> Result<CampaignStatus, Error> {
+        storage::campaign_status(&env, campaign_id)
+    }
+
     /// Returns the remaining amount needed to reach the campaign goal (`goal - raised`).
     ///
     /// Returns `0` if the campaign goal has already been reached or exceeded.
@@ -3388,6 +3398,7 @@ impl Aidline {
     /// releases verifier active-campaign locks, and updates verifier cancellation stats.
     fn cancel_campaign_state(env: &Env, campaign: &mut Campaign, emit_cancelled: bool) {
         campaign.status = CampaignStatus::Cancelled;
+        storage::set_campaign_status(env, campaign.id, campaign.status);
         if campaign.raised == 0 {
             storage::cleanup_unfunded_campaign(env, campaign.id);
         } else {
@@ -3492,6 +3503,7 @@ impl Aidline {
         }
 
         campaign.status = CampaignStatus::Cancelled;
+        storage::set_campaign_status(env, campaign.id, campaign.status);
         storage::remove_milestone_due_dates(env, campaign.id);
         Self::settle_streams(env, campaign);
         storage::save_campaign(env, campaign);
