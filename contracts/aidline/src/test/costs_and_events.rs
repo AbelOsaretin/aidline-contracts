@@ -134,11 +134,25 @@ fn test_events_emitted() {
     assert_event_topic(&s, symbol_short!("approved"));
     assert_event_topic(&s, symbol_short!("pl_settl"));
     assert_event_topic(&s, symbol_short!("released"));
+    assert_milestone_released_event(
+        &s.env,
+        &s.client.address,
+        &crate::events::MilestoneReleased {
+            campaign_id: id,
+            index: 0,
+            amount: 300,
+            fee: 0,
+            net_transferred: 100,
+            proof_uri: s.proof(),
+            cumulative_released: 300,
+            is_completed: false,
+        },
+    );
 
-    // DeadlineExtended (`dl_ext`)
+    // CampaignExtended (`cmp_ext`)
     let extended_deadline = s.env.ledger().timestamp() + 40 * DAY;
     s.client.extend_deadline(&id, &extended_deadline);
-    assert_event_topic(&s, symbol_short!("dl_ext"));
+    assert_event_topic(&s, symbol_short!("cmp_ext"));
 
     // CampaignCancelled (`canceled`), Refunded (`refunded`), CampaignArchived (`archived`)
     let id2 = s.client.create_campaign(
@@ -155,50 +169,12 @@ fn test_events_emitted() {
     s.client.donate(&donor2, &id2, &100);
     s.client.cancel_campaign(&s.creator, &id2);
     assert_event_topic(&s, symbol_short!("canceled"));
-    let cancel_events = s.env.events().all().filter_by_contract(&s.client.address);
-    assert!(
-        cancel_events.events().iter().any(|ev| {
-            let ContractEventBody::V0(body) = &ev.body;
-            if body.topics.len() != 2 {
-                return false;
-            }
-            let topic0 = Symbol::try_from_val(&s.env, &body.topics[0]);
-            let topic1 = Val::try_from_val(&s.env, &body.topics[1])
-                .ok()
-                .and_then(|v| u64::try_from_val(&s.env, &v).ok());
-            let data = Val::try_from_val(&s.env, &body.data)
-                .ok()
-                .and_then(|v| Address::try_from_val(&s.env, &v).ok());
-            topic0 == Ok(symbol_short!("canceled"))
-                && topic1 == Some(id2)
-                && data == Some(s.creator.clone())
-        }),
-        "expected CampaignCancelled event with creator caller"
-    );
+    assert_campaign_cancelled_event(&s.env, &s.client.address, id2, &s.creator, 100);
 
     // CampaignCancelled (`canceled`) also emits admin address when admin cancels.
     let id_admin_cancel = s.campaign();
     s.client.cancel_campaign(&s.admin, &id_admin_cancel);
-    let admin_cancel_events = s.env.events().all().filter_by_contract(&s.client.address);
-    assert!(
-        admin_cancel_events.events().iter().any(|ev| {
-            let ContractEventBody::V0(body) = &ev.body;
-            if body.topics.len() != 2 {
-                return false;
-            }
-            let topic0 = Symbol::try_from_val(&s.env, &body.topics[0]);
-            let topic1 = Val::try_from_val(&s.env, &body.topics[1])
-                .ok()
-                .and_then(|v| u64::try_from_val(&s.env, &v).ok());
-            let data = Val::try_from_val(&s.env, &body.data)
-                .ok()
-                .and_then(|v| Address::try_from_val(&s.env, &v).ok());
-            topic0 == Ok(symbol_short!("canceled"))
-                && topic1 == Some(id_admin_cancel)
-                && data == Some(s.admin.clone())
-        }),
-        "expected CampaignCancelled event with admin caller"
-    );
+    assert_campaign_cancelled_event(&s.env, &s.client.address, id_admin_cancel, &s.admin, 0);
 
     s.client.refund(&donor2, &id2);
     assert_event_topic(&s, symbol_short!("refunded"));
@@ -446,4 +422,147 @@ fn test_events_emitted() {
     let new_wasm_hash = s2.env.upload(super::upgrade::MockUpgradedAidline);
     s2.client.upgrade(&new_wasm_hash);
     assert_event_topic(&s2, symbol_short!("upgraded"));
+}
+
+#[test]
+fn test_campaign_cancelled_emits_unreleased_amount() {
+    let s = Setup::new();
+    let env = &s.env;
+    let id = s.campaign(); // milestones: [300, 300, 400]
+    let donor = s.donor(1000);
+
+    s.client.donate(&donor, &id, &1000);
+    s.client.approve_milestone(&id, &s.proof()); // releases 300
+
+    s.client.cancel_campaign(&s.creator, &id);
+    assert_campaign_cancelled_event(env, &s.client.address, id, &s.creator, 700);
+}
+
+#[test]
+fn test_milestone_released_reports_cumulative_and_completion() {
+    let s = Setup::new();
+    let env = &s.env;
+    let id = s.campaign(); // milestones: [300, 300, 400]
+    let donor = s.donor(1000);
+    let proof = s.proof();
+
+    s.client.donate(&donor, &id, &1000);
+
+    s.client.approve_milestone(&id, &proof);
+    assert_milestone_released_event(
+        env,
+        &s.client.address,
+        &crate::events::MilestoneReleased {
+            campaign_id: id,
+            index: 0,
+            amount: 300,
+            fee: 0,
+            net_transferred: 300,
+            proof_uri: proof.clone(),
+            cumulative_released: 300,
+            is_completed: false,
+        },
+    );
+
+    s.client.approve_milestone(&id, &proof);
+    assert_milestone_released_event(
+        env,
+        &s.client.address,
+        &crate::events::MilestoneReleased {
+            campaign_id: id,
+            index: 1,
+            amount: 300,
+            fee: 0,
+            net_transferred: 300,
+            proof_uri: proof.clone(),
+            cumulative_released: 600,
+            is_completed: false,
+        },
+    );
+
+    s.client.approve_milestone(&id, &proof);
+    assert_milestone_released_event(
+        env,
+        &s.client.address,
+        &crate::events::MilestoneReleased {
+            campaign_id: id,
+            index: 2,
+            amount: 400,
+            fee: 0,
+            net_transferred: 400,
+            proof_uri: proof,
+            cumulative_released: 1000,
+            is_completed: true,
+        },
+    );
+}
+
+fn assert_milestone_released_event(
+    env: &Env,
+    contract: &Address,
+    expected: &crate::events::MilestoneReleased,
+) {
+    let events = env.events().all().filter_by_contract(contract);
+    assert!(
+        events.events().iter().any(|ev| {
+            let soroban_sdk::xdr::ContractEventBody::V0(body) = &ev.body;
+            if body.topics.len() != 3 {
+                return false;
+            }
+            let topic0 = Symbol::try_from_val(env, &body.topics[0]);
+            let topic1 = Val::try_from_val(env, &body.topics[1])
+                .ok()
+                .and_then(|v| u64::try_from_val(env, &v).ok());
+            let topic2 = Val::try_from_val(env, &body.topics[2])
+                .ok()
+                .and_then(|v| u32::try_from_val(env, &v).ok());
+            let data = Val::try_from_val(env, &body.data).ok().and_then(|v| {
+                <(i128, i128, i128, String, i128, bool)>::try_from_val(env, &v).ok()
+            });
+            topic0 == Ok(symbol_short!("released"))
+                && topic1 == Some(expected.campaign_id)
+                && topic2 == Some(expected.index)
+                && data
+                    == Some((
+                        expected.amount,
+                        expected.fee,
+                        expected.net_transferred,
+                        expected.proof_uri.clone(),
+                        expected.cumulative_released,
+                        expected.is_completed,
+                    ))
+        }),
+        "expected MilestoneReleased event for campaign {} milestone {}",
+        expected.campaign_id,
+        expected.index
+    );
+}
+
+fn assert_campaign_cancelled_event(
+    env: &Env,
+    contract: &Address,
+    campaign_id: u64,
+    expected_caller: &Address,
+    expected_unreleased: i128,
+) {
+    let events = env.events().all().filter_by_contract(contract);
+    assert!(
+        events.events().iter().any(|ev| {
+            let ContractEventBody::V0(body) = &ev.body;
+            if body.topics.len() != 2 {
+                return false;
+            }
+            let topic0 = Symbol::try_from_val(env, &body.topics[0]);
+            let topic1 = Val::try_from_val(env, &body.topics[1])
+                .ok()
+                .and_then(|v| u64::try_from_val(env, &v).ok());
+            let data = Val::try_from_val(env, &body.data)
+                .ok()
+                .and_then(|v| <(Address, i128)>::try_from_val(env, &v).ok());
+            topic0 == Ok(symbol_short!("canceled"))
+                && topic1 == Some(campaign_id)
+                && data == Some((expected_caller.clone(), expected_unreleased))
+        }),
+        "expected CampaignCancelled event with unreleased_amount {expected_unreleased}"
+    );
 }

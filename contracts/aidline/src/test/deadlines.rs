@@ -1,4 +1,5 @@
 use super::*;
+use soroban_sdk::{Symbol, TryFromVal, Val, symbol_short};
 
 // ─── Deadline extension tests ────────────────────────────────────────────────
 
@@ -13,10 +14,7 @@ fn creator_can_extend_deadline_once() {
 
     let new_deadline = original_deadline + 15 * DAY;
     s.client.extend_deadline(&id, &new_deadline);
-    assert!(
-        !s.env.events().all().events().is_empty(),
-        "DeadlineExtended event should be emitted"
-    );
+    assert_campaign_extended_event(&s.env, &s.client.address, id, original_deadline, new_deadline);
 
     let updated = s.client.get_campaign(&id);
     assert_eq!(updated.deadline, new_deadline);
@@ -31,10 +29,14 @@ fn extend_deadline_by_accepts_donations_within_extended_window() {
     let original_deadline = s.client.get_campaign(&id).deadline;
 
     // Extend by the maximum 30 days
+    let extended_deadline = original_deadline + 30 * DAY;
     s.client.extend_deadline_by(&id, &(30 * DAY));
-    assert!(
-        !s.env.events().all().events().is_empty(),
-        "DeadlineExtended event should be emitted"
+    assert_campaign_extended_event(
+        &s.env,
+        &s.client.address,
+        id,
+        original_deadline,
+        extended_deadline,
     );
 
     let updated = s.client.get_campaign(&id);
@@ -523,4 +525,33 @@ fn next_milestone_returns_campaign_not_found_for_unknown_id() {
     let s = Setup::new();
     let res = s.client.try_next_milestone(&99_999);
     assert_eq!(res, Err(Ok(Error::CampaignNotFound)));
+}
+
+fn assert_campaign_extended_event(
+    env: &Env,
+    contract: &Address,
+    campaign_id: u64,
+    old_deadline: u64,
+    new_deadline: u64,
+) {
+    let events = env.events().all().filter_by_contract(contract);
+    assert!(
+        events.events().iter().any(|ev| {
+            let soroban_sdk::xdr::ContractEventBody::V0(body) = &ev.body;
+            if body.topics.len() != 2 {
+                return false;
+            }
+            let topic0 = Symbol::try_from_val(env, &body.topics[0]);
+            let topic1 = Val::try_from_val(env, &body.topics[1])
+                .ok()
+                .and_then(|v| u64::try_from_val(env, &v).ok());
+            let data = Val::try_from_val(env, &body.data)
+                .ok()
+                .and_then(|v| <(u64, u64)>::try_from_val(env, &v).ok());
+            topic0 == Ok(symbol_short!("cmp_ext"))
+                && topic1 == Some(campaign_id)
+                && data == Some((old_deadline, new_deadline))
+        }),
+        "expected CampaignExtended event for campaign {campaign_id}"
+    );
 }

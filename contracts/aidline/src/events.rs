@@ -62,6 +62,8 @@ pub struct MilestoneReleased {
     pub fee: i128,
     pub net_transferred: i128,
     pub proof_uri: String,
+    pub cumulative_released: i128,
+    pub is_completed: bool,
 }
 
 impl MilestoneReleased {
@@ -73,6 +75,8 @@ impl MilestoneReleased {
                 self.fee,
                 self.net_transferred,
                 self.proof_uri.clone(),
+                self.cumulative_released,
+                self.is_completed,
             ),
         );
     }
@@ -81,13 +85,14 @@ impl MilestoneReleased {
 pub struct CampaignCancelled {
     pub campaign_id: u64,
     pub caller: Address,
+    pub unreleased_amount: i128,
 }
 
 impl CampaignCancelled {
     pub fn publish(&self, env: &Env) {
         env.events().publish(
             (symbol_short!("canceled"), self.campaign_id),
-            self.caller.clone(),
+            (self.caller.clone(), self.unreleased_amount),
         );
     }
 }
@@ -767,30 +772,31 @@ impl ContractUpgraded {
 
 pub struct MetadataUpdated {
     pub campaign_id: u64,
-    pub new_metadata_uri: String,
+    pub old_uri: String,
+    pub new_uri: String,
 }
 
 impl MetadataUpdated {
     pub fn publish(&self, env: &Env) {
         env.events().publish(
             (symbol_short!("meta_upd"), self.campaign_id),
-            self.new_metadata_uri.clone(),
+            (self.old_uri.clone(), self.new_uri.clone()),
         );
     }
 }
 
 // ─── Deadline extension event ────────────────────────────────────────────────
 
-pub struct DeadlineExtended {
+pub struct CampaignExtended {
     pub campaign_id: u64,
     pub old_deadline: u64,
     pub new_deadline: u64,
 }
 
-impl DeadlineExtended {
+impl CampaignExtended {
     pub fn publish(&self, env: &Env) {
         env.events().publish(
-            (symbol_short!("dl_ext"), self.campaign_id),
+            (symbol_short!("cmp_ext"), self.campaign_id),
             (self.old_deadline, self.new_deadline),
         );
     }

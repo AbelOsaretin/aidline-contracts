@@ -12,9 +12,9 @@ The backend indexer and off-chain analytics listen to these events to reconstruc
 |---|---|---|---|---|
 | `CampaignCreated` | `created` | `(symbol, campaign_id)` | `(creator, beneficiary, verifier, kind, goal, deadline, min_donation)` | `create_campaign`, `create_campaign_with_due_dates`, `create_multisig_campaign`, `create_campaign_min_donation` |
 | `Donated` | `donated` | `(symbol, campaign_id, donor)` | `amount` | `donate` |
-| `MilestoneReleased` | `released` | `(symbol, campaign_id, index)` | `(amount, fee, net_transferred, proof_uri)` | `approve_milestone`, `approve_milestone_multisig` |
+| `MilestoneReleased` | `released` | `(symbol, campaign_id, index)` | `(amount, fee, net_transferred, proof_uri, cumulative_released, is_completed)` | `approve_milestone`, `approve_milestone_multisig`, `finalize_milestone` |
 | `MilestoneRejected` | `rejected` | `(symbol, campaign_id, index)` | `(reason, details_uri)` | `reject_milestone` |
-| `CampaignCancelled` | `canceled` | `(symbol, campaign_id)` | `caller` | `cancel_campaign`, `reject_milestone`, `refund`, `vote_cancel`, `execute_vote_cancel` |
+| `CampaignCancelled` | `canceled` | `(symbol, campaign_id)` | `(caller, unreleased_amount)` | `cancel_campaign`, `reject_milestone`, `refund`, `vote_cancel`, `execute_vote_cancel` |
 | `Refunded` | `refunded` | `(symbol, campaign_id, donor)` | `amount` | `refund` |
 | `VerifierUpdated` | `verifier` | `(symbol, verifier)` | `active` | `add_verifier`, `remove_verifier` |
 | `AdminChanged` | `adm_chng` | `(symbol, old)` | `new` | `set_admin` |
@@ -39,8 +39,8 @@ The backend indexer and off-chain analytics listen to these events to reconstruc
 | `ContractPaused` | `paused` | `(symbol, admin)` | `()` (empty) | `pause` |
 | `ContractUnpaused` | `unpaused` | `(symbol, admin)` | `()` (empty) | `unpause` |
 | `ContractUpgraded` | `upgraded` | `(symbol,)` | `new_wasm_hash` | `upgrade` |
-| `MetadataUpdated` | `meta_upd` | `(symbol, campaign_id)` | `new_metadata_uri` | `update_metadata` |
-| `DeadlineExtended` | `dl_ext` | `(symbol, campaign_id)` | `(old_deadline, new_deadline)` | `extend_deadline`, `extend_deadline_by` |
+| `MetadataUpdated` | `meta_upd` | `(symbol, campaign_id)` | `(old_uri, new_uri)` | `update_metadata` |
+| `CampaignExtended` | `cmp_ext` | `(symbol, campaign_id)` | `(old_deadline, new_deadline)` | `extend_deadline`, `extend_deadline_by` |
 | `RoleGranted` | `role_grnt` | `(symbol, role)` | `account` | `grant_role` |
 | `RoleRevoked` | `role_rvk` | `(symbol, role)` | `account` | `revoke_role` |
 
@@ -82,9 +82,11 @@ Emitted when a milestone reaches its required verification threshold and funds a
   4. `fee: i128`
   5. `net_transferred: i128`
   6. `proof_uri: String`
+  7. `cumulative_released: i128`
+  8. `is_completed: bool`
 - **Topics**: `(symbol_short!("released"), campaign_id: u64, index: u32)`
-- **Data**: `(amount: i128, fee: i128, net_transferred: i128, proof_uri: String)`
-- **Emitted by**: `approve_milestone`, `approve_milestone_multisig`
+- **Data**: `(amount: i128, fee: i128, net_transferred: i128, proof_uri: String, cumulative_released: i128, is_completed: bool)`
+- **Emitted by**: `approve_milestone`, `approve_milestone_multisig`, `finalize_milestone`
 
 ### 4. `MilestoneRejected`
 Emitted when a verifier rejects a pending milestone, providing a structured reason code and details URI for off-chain auditing.
@@ -98,12 +100,13 @@ Emitted when a verifier rejects a pending milestone, providing a structured reas
 - **Emitted by**: `reject_milestone`
 
 ### 5. `CampaignCancelled`
-Emitted when a campaign is stopped early, opening pro-rata refunds.
+Emitted when a campaign is stopped early, opening pro-rata refunds of the remaining unreleased escrow balance.
 - **Fields in code**:
   1. `campaign_id: u64`
   2. `caller: Address`
+  3. `unreleased_amount: i128`
 - **Topics**: `(symbol_short!("canceled"), campaign_id: u64)`
-- **Data**: `caller: Address`
+- **Data**: `(caller: Address, unreleased_amount: i128)`
 - **Emitted by**: `cancel_campaign`, `reject_milestone` (fraud), `refund` (overdue milestone), `vote_cancel`, `execute_vote_cancel`
 
 ### 6. `Refunded`
@@ -334,18 +337,19 @@ Emitted when the admin upgrades the contract's Wasm executable bytecode.
 Emitted when the campaign creator updates the metadata URI before donations begin.
 - **Fields in code**:
   1. `campaign_id: u64`
-  2. `new_metadata_uri: String`
+  2. `old_uri: String`
+  3. `new_uri: String`
 - **Topics**: `(symbol_short!("meta_upd"), campaign_id: u64)`
-- **Data**: `new_metadata_uri: String`
+- **Data**: `(old_uri: String, new_uri: String)`
 - **Emitted by**: `update_metadata`
 
-### 30. `DeadlineExtended`
+### 30. `CampaignExtended`
 Emitted when the campaign creator grants a one-time deadline extension.
 - **Fields in code**:
   1. `campaign_id: u64`
   2. `old_deadline: u64`
   3. `new_deadline: u64`
-- **Topics**: `(symbol_short!("dl_ext"), campaign_id: u64)`
+- **Topics**: `(symbol_short!("cmp_ext"), campaign_id: u64)`
 - **Data**: `(old_deadline: u64, new_deadline: u64)`
 - **Emitted by**: `extend_deadline`, `extend_deadline_by`
 

@@ -170,8 +170,8 @@ Sponsors are also included in the refund pool (their `Contribution` entry tracks
 | `created` | `campaign_id` | `creator`, `beneficiary`, `verifier`, `kind`, `goal`, `deadline`, `min_donation` |
 | `donated` | `campaign_id`, `donor` | `amount` |
 | `em_adv` | `campaign_id`, `verifier` | `milestone_index`, `amount` |
-| `released` | `campaign_id`, `index` | `amount`, `fee`, `net_transferred`, `proof_uri` |
-| `canceled` | `campaign_id` | `caller` (or `caller`, `reason_uri` for `cancel_campaign_with_reason`) |
+| `released` | `campaign_id`, `index` | `amount`, `fee`, `net_transferred`, `proof_uri`, `cumulative_released`, `is_completed` |
+| `canceled` | `campaign_id` | `caller`, `unreleased_amount` (or `caller`, `reason_uri` for `cancel_campaign_with_reason`) |
 | `refunded` | `campaign_id`, `donor` | `amount` |
 | `verifier` | `verifier` | `active` |
 | `vf_prof` | `verifier` | `profile_uri` |
@@ -208,8 +208,8 @@ Sponsors are also included in the refund pool (their `Contribution` entry tracks
 | `paused` | `admin` | none |
 | `unpaused` | `admin` | none |
 | `upgraded` | none | `new_wasm_hash` |
-| `meta_upd` | `campaign_id` | `new_metadata_uri` |
-| `dl_ext` | `campaign_id` | `old_deadline`, `new_deadline` |
+| `meta_upd` | `campaign_id` | `old_uri`, `new_uri` |
+| `cmp_ext` | `campaign_id` | `old_deadline`, `new_deadline` |
 | `fee_upd` | none | `fee_bps` |
 | `tres_upd` | none | `treasury` |
 | `role_grnt` | `role` | `account` |

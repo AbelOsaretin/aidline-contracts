@@ -33,8 +33,8 @@ use events::{
     ActionCancelled, ActionExecuted, ActionQueued, AdminAccepted, AdminChanged, AdminNominated,
     AdminProposed, BeneficiaryPaid, BondRequirementUpdated, BondSlashed, BondWithdrawn,
     CampaignArchived, CampaignCancelled, CampaignCancelledWithReason, CampaignCreated,
-    CancelVoteWithdrawn, CancelVoted, ContractPaused, ContractUnpaused, ContractUpgraded,
-    DeadlineExtended, Donated, EmergencyAdvanceReleased, MatchingApplied, MetadataUpdated,
+    CampaignExtended, CancelVoteWithdrawn, CancelVoted, ContractPaused, ContractUnpaused,
+    ContractUpgraded, Donated, EmergencyAdvanceReleased, MatchingApplied, MetadataUpdated,
     Migrated, MilestoneApproved, MilestoneBlocked, MilestoneFinalized, MilestoneProposed,
     MilestoneRejected, MilestoneReleased, PlatformFeeUpdated, PledgeCancelled, PledgeCreated,
     PledgePulled, PledgeSettlement, PledgeSkipped, Refunded, RoleGranted, RoleRevoked,
@@ -1578,12 +1578,14 @@ impl Aidline {
             return Err(Error::DonationsAlreadyStarted);
         }
 
+        let old_uri = campaign.metadata_uri.clone();
         campaign.metadata_uri = new_metadata_uri.clone();
         storage::save_campaign(&env, &campaign);
 
         MetadataUpdated {
             campaign_id,
-            new_metadata_uri,
+            old_uri,
+            new_uri: new_metadata_uri,
         }
         .publish(&env);
 
@@ -1595,7 +1597,7 @@ impl Aidline {
     /// Only the campaign's creator may call this. An extension can be
     /// granted at most once per campaign, and only while the campaign is
     /// active and before the current deadline has elapsed. Emits
-    /// [`DeadlineExtended`].
+    /// [`CampaignExtended`].
     ///
     /// # Errors
     /// - [`Error::MigrationPending`]: contract storage migration is pending.
@@ -1621,7 +1623,7 @@ impl Aidline {
     /// Only the campaign's creator may call this. An extension can be
     /// granted at most once per campaign, and only while the campaign is
     /// active and before the current deadline has elapsed. Emits
-    /// [`DeadlineExtended`].
+    /// [`CampaignExtended`].
     ///
     /// # Errors
     /// - [`Error::MigrationPending`]: contract storage migration is pending.
@@ -1668,7 +1670,7 @@ impl Aidline {
         storage::save_campaign(env, &campaign);
         storage::extend_milestone_due_dates_ttl(env, campaign_id, new_deadline);
 
-        DeadlineExtended {
+        CampaignExtended {
             campaign_id,
             old_deadline,
             new_deadline,
@@ -2666,6 +2668,7 @@ impl Aidline {
         }
         storage::save_campaign(env, &campaign);
 
+        let is_completed = campaign.status == CampaignStatus::Completed;
         MilestoneReleased {
             campaign_id,
             index,
@@ -2673,6 +2676,8 @@ impl Aidline {
             fee,
             net_transferred,
             proof_uri,
+            cumulative_released: campaign.released,
+            is_completed,
         }
         .publish(env);
         Ok(milestone_amount)
@@ -3457,9 +3462,11 @@ impl Aidline {
         Self::close_verifier_assignments(env, &campaign.verifiers);
         Self::bump_all_verifiers(env, &campaign.verifiers, |s| s.campaigns_cancelled += 1);
         if let Some(caller) = cancelled_by {
+            let unreleased_amount = campaign.raised.saturating_sub(campaign.released);
             CampaignCancelled {
                 campaign_id: campaign.id,
                 caller: caller.clone(),
+                unreleased_amount,
             }
             .publish(env);
         }
@@ -3582,9 +3589,11 @@ impl Aidline {
         let caller = cancelled_by
             .cloned()
             .unwrap_or_else(|| env.current_contract_address());
+        let unreleased_amount = campaign.raised.saturating_sub(campaign.released);
         CampaignCancelled {
             campaign_id: campaign.id,
             caller,
+            unreleased_amount,
         }
         .publish(env);
         Ok(())
