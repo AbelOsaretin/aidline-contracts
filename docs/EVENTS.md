@@ -14,7 +14,7 @@ The backend indexer and off-chain analytics listen to these events to reconstruc
 | `Donated` | `donated` | `(symbol, campaign_id, donor)` | `amount` | `donate` |
 | `MilestoneReleased` | `released` | `(symbol, campaign_id, index)` | `(amount, fee, net_transferred, proof_uri)` | `approve_milestone`, `approve_milestone_multisig` |
 | `MilestoneRejected` | `rejected` | `(symbol, campaign_id, index)` | `(reason, details_uri)` | `reject_milestone` |
-| `CampaignCancelled` | `canceled` | `(symbol, campaign_id)` | `()` (empty) | `cancel_campaign` |
+| `CampaignCancelled` | `canceled` | `(symbol, campaign_id)` | `caller` | `cancel_campaign`, `reject_milestone`, `refund`, `vote_cancel`, `execute_vote_cancel` |
 | `Refunded` | `refunded` | `(symbol, campaign_id, donor)` | `amount` | `refund` |
 | `VerifierUpdated` | `verifier` | `(symbol, verifier)` | `active` | `add_verifier`, `remove_verifier` |
 | `AdminChanged` | `adm_chng` | `(symbol, old)` | `new` | `set_admin` |
@@ -97,12 +97,13 @@ Emitted when a verifier rejects a pending milestone, providing a structured reas
 - **Emitted by**: `reject_milestone`
 
 ### 5. `CampaignCancelled`
-Emitted when a campaign is stopped early by the creator or admin, opening pro-rata refunds.
+Emitted when a campaign is stopped early, opening pro-rata refunds.
 - **Fields in code**:
   1. `campaign_id: u64`
+  2. `caller: Address`
 - **Topics**: `(symbol_short!("canceled"), campaign_id: u64)`
-- **Data**: `()`
-- **Emitted by**: `cancel_campaign`
+- **Data**: `caller: Address`
+- **Emitted by**: `cancel_campaign`, `reject_milestone` (fraud), `refund` (overdue milestone), `vote_cancel`, `execute_vote_cancel`
 
 ### 6. `Refunded`
 Emitted when a donor reclaims their pro-rata unreleased contribution following campaign cancellation or expiration.

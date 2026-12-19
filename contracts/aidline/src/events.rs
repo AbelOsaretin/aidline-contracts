@@ -80,12 +80,15 @@ impl MilestoneReleased {
 
 pub struct CampaignCancelled {
     pub campaign_id: u64,
+    pub caller: Address,
 }
 
 impl CampaignCancelled {
     pub fn publish(&self, env: &Env) {
-        env.events()
-            .publish((symbol_short!("canceled"), self.campaign_id), ());
+        env.events().publish(
+            (symbol_short!("canceled"), self.campaign_id),
+            self.caller.clone(),
+        );
     }
 }
 

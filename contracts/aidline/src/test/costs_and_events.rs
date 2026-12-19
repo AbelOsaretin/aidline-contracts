@@ -155,6 +155,50 @@ fn test_events_emitted() {
     s.client.donate(&donor2, &id2, &100);
     s.client.cancel_campaign(&s.creator, &id2);
     assert_event_topic(&s, symbol_short!("canceled"));
+    let cancel_events = s.env.events().all().filter_by_contract(&s.client.address);
+    assert!(
+        cancel_events.events().iter().any(|ev| {
+            let ContractEventBody::V0(body) = &ev.body;
+            if body.topics.len() != 2 {
+                return false;
+            }
+            let topic0 = Symbol::try_from_val(&s.env, &body.topics[0]);
+            let topic1 = Val::try_from_val(&s.env, &body.topics[1])
+                .ok()
+                .and_then(|v| u64::try_from_val(&s.env, &v).ok());
+            let data = Val::try_from_val(&s.env, &body.data)
+                .ok()
+                .and_then(|v| Address::try_from_val(&s.env, &v).ok());
+            topic0 == Ok(symbol_short!("canceled"))
+                && topic1 == Some(id2)
+                && data == Some(s.creator.clone())
+        }),
+        "expected CampaignCancelled event with creator caller"
+    );
+
+    // CampaignCancelled (`canceled`) also emits admin address when admin cancels.
+    let id_admin_cancel = s.campaign();
+    s.client.cancel_campaign(&s.admin, &id_admin_cancel);
+    let admin_cancel_events = s.env.events().all().filter_by_contract(&s.client.address);
+    assert!(
+        admin_cancel_events.events().iter().any(|ev| {
+            let ContractEventBody::V0(body) = &ev.body;
+            if body.topics.len() != 2 {
+                return false;
+            }
+            let topic0 = Symbol::try_from_val(&s.env, &body.topics[0]);
+            let topic1 = Val::try_from_val(&s.env, &body.topics[1])
+                .ok()
+                .and_then(|v| u64::try_from_val(&s.env, &v).ok());
+            let data = Val::try_from_val(&s.env, &body.data)
+                .ok()
+                .and_then(|v| Address::try_from_val(&s.env, &v).ok());
+            topic0 == Ok(symbol_short!("canceled"))
+                && topic1 == Some(id_admin_cancel)
+                && data == Some(s.admin.clone())
+        }),
+        "expected CampaignCancelled event with admin caller"
+    );
 
     s.client.refund(&donor2, &id2);
     assert_event_topic(&s, symbol_short!("refunded"));
