@@ -161,7 +161,7 @@ fn overdue_milestone_blocks_new_donations_sponsor_pools_and_pledges() {
     // Deposit sponsor pool fails with MilestoneOverdue
     assert_eq!(
         s.client
-            .try_deposit_sponsor_pool(&sponsor, &id, &1_000, &1_000_000, &1_000_000),
+            .try_deposit_sponsor_pool(&sponsor, &id, &1_000, &1_000_000),
         Err(Ok(Error::MilestoneOverdue))
     );
 

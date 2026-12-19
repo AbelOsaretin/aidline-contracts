@@ -640,7 +640,7 @@ fn archive_campaign_blocks_while_streams_or_sponsor_pools_unsettled() {
     );
     let sponsor = s.donor(2_000_000);
     s.client
-        .deposit_sponsor_pool(&sponsor, &id, &5_000, &1_000_000, &1_000_000);
+        .deposit_sponsor_pool(&sponsor, &id, &5_000, &1_000_000);
     let donor = s.donor(1_000);
     s.client.donate(&donor, &id, &1_000);
 

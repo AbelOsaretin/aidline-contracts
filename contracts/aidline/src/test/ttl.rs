@@ -43,7 +43,7 @@ fn every_persistent_key_is_extended_by_the_call_that_writes_it() {
 
     let sponsor = s.donor(1_000_000);
     s.client
-        .deposit_sponsor_pool(&sponsor, &id, &5_000, &1_000_000, &1_000_000);
+        .deposit_sponsor_pool(&sponsor, &id, &5_000, &1_000_000);
     assert_extended(&s, DataKey::SponsorPool(id, sponsor.clone()));
 
     let pledger = s.donor(500);

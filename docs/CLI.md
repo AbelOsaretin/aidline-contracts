@@ -354,8 +354,7 @@ stellar contract invoke \
   --sponsor $(stellar keys address sponsor1) \
   --campaign_id 0 \
   --ratio_bps 5000 \
-  --cap 2000000000 \
-  --deposit 2000000000
+  --amount 2000000000
 ```
 
 ### `apply_matching`

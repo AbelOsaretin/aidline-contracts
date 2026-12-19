@@ -23,7 +23,7 @@ Integrators and client applications encountering numeric error codes (e.g. `#12`
 | **13** | `NothingToRefund` | `refund` | The caller has no refundable contributions recorded for this campaign (either never donated or already refunded). Check `contribution_of(campaign_id, caller)`. |
 | **14** | `SponsorPoolExists` | `deposit_sponsor_pool` | A matching pool already exists for this sponsor and campaign. A sponsor can maintain only one active pool per campaign. |
 | **15** | `SponsorPoolNotFound` | `apply_matching`, `return_sponsor_pool` | No matching pool exists for the given sponsor on this campaign. Call `deposit_sponsor_pool` before attempting matching or returns. |
-| **16** | `InvalidMatchingConfig` | `deposit_sponsor_pool` | Configure `ratio_bps` between 1 and 10,000 (100%), ensure `cap` and `amount` are at least `MIN_SPONSOR_POOL` (`1_000_000`), and set `amount == cap`. |
+| **16** | `InvalidMatchingConfig` | `deposit_sponsor_pool` | Configure `ratio_bps` between 1 and 10,000 (100%), and ensure `amount` is at least `MIN_SPONSOR_POOL` (`1_000_000`). |
 | **17** | `PoolNotReturnable` | `return_sponsor_pool` | Unused matching pool funds can only be returned after the campaign is closed (cancelled, completed, or expired past deadline). Wait for the campaign to conclude. |
 | **18** | `BondRequired` | `register_with_bond` | Check `bond_requirement()` and transfer at least the minimum required bond amount. |
 | **19** | `BondNotFound` | `withdraw_bond`, `slash_bond` | The verifier does not have a recorded bond in storage. Verify the verifier address. |

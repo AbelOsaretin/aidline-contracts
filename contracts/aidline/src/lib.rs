@@ -1735,18 +1735,18 @@ impl Aidline {
 
     /// Deposits a sponsor matching pool for `campaign_id`.
     ///
-    /// The sponsor pre-funds the pool with `amount` tokens. For each
-    /// subsequent call to [`apply_matching`], the contract matches eligible
-    /// donations at `ratio_bps` basis points up to `cap`. `ratio_bps` must be
-    /// between 1 and 10 000 inclusive. `cap` and `amount` must both be
-    /// positive and equal. Only one pool per sponsor per campaign is allowed.
+    /// The sponsor pre-funds the pool with `amount` tokens, which also sets the
+    /// pool's maximum matching `cap`. For each subsequent call to
+    /// [`apply_matching`], the contract matches eligible donations at
+    /// `ratio_bps` basis points up to `amount`. `ratio_bps` must be between 1
+    /// and 10 000 inclusive, and `amount` must be at least
+    /// [`MIN_SPONSOR_POOL`]. Only one pool per sponsor per campaign is allowed.
     /// Emits [`SponsorPoolDeposited`].
     ///
     /// # Errors
     /// - [`Error::Paused`]: the contract is currently paused.
-    /// - [`Error::InvalidMatchingConfig`]: `ratio_bps` is 0 or above 10 000,
-    ///   `cap` or `amount` are non-positive, `amount < MIN_SPONSOR_POOL`, or
-    ///   `amount != cap`.
+    /// - [`Error::InvalidMatchingConfig`]: `ratio_bps` is 0 or above 10 000, or
+    ///   `amount` is non-positive or below [`MIN_SPONSOR_POOL`].
     /// - [`Error::CampaignNotFound`]: no campaign with `campaign_id` exists.
     /// - [`Error::CampaignNotActive`] / [`Error::CampaignExpired`] / [`Error::MilestoneOverdue`]: campaign
     ///   is not open.
@@ -1757,7 +1757,6 @@ impl Aidline {
         sponsor: Address,
         campaign_id: u64,
         ratio_bps: u32,
-        cap: i128,
         amount: i128,
     ) -> Result<(), Error> {
         Self::ensure_current_schema(&env)?;
@@ -1769,10 +1768,7 @@ impl Aidline {
         if ratio_bps == 0 || ratio_bps > MAX_RATIO_BPS {
             return Err(Error::InvalidMatchingConfig);
         }
-        if cap <= 0 || amount <= 0 || amount < MIN_SPONSOR_POOL {
-            return Err(Error::InvalidMatchingConfig);
-        }
-        if amount != cap {
+        if amount <= 0 || amount < MIN_SPONSOR_POOL {
             return Err(Error::InvalidMatchingConfig);
         }
 
@@ -1793,7 +1789,7 @@ impl Aidline {
             sponsor: sponsor.clone(),
             campaign_id,
             ratio_bps,
-            cap,
+            cap: amount,
             deposited: amount,
             remaining: amount,
             matched: 0,
@@ -1806,7 +1802,7 @@ impl Aidline {
             sponsor,
             amount,
             ratio_bps,
-            cap,
+            cap: amount,
         }
         .publish(&env);
 

@@ -214,7 +214,7 @@ fn cancelled_campaign_rejects_new_activity() {
 
     assert_eq!(
         s.client
-            .try_deposit_sponsor_pool(&sponsor, &id, &5_000, &1_000_000, &1_000_000),
+            .try_deposit_sponsor_pool(&sponsor, &id, &5_000, &1_000_000),
         Err(Ok(Error::CampaignNotActive))
     );
 }
@@ -247,7 +247,7 @@ fn completed_campaign_rejects_new_activity() {
 
     assert_eq!(
         s.client
-            .try_deposit_sponsor_pool(&sponsor, &id, &5_000, &1_000_000, &1_000_000),
+            .try_deposit_sponsor_pool(&sponsor, &id, &5_000, &1_000_000),
         Err(Ok(Error::CampaignNotActive))
     );
     // Note: try_approve_milestone against a Completed campaign is already tested in milestones_release_in_order_and_complete.

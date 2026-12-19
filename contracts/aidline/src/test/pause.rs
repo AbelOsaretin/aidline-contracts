@@ -70,14 +70,14 @@ fn pause_blocks_create_campaign_donate_and_approve_milestone() {
     // Deposit sponsor pool blocked
     let res_sponsor_pool = s
         .client
-        .try_deposit_sponsor_pool(&sponsor, &id, &5_000, &1_000_000, &1_000_000);
+        .try_deposit_sponsor_pool(&sponsor, &id, &5_000, &1_000_000);
     assert_eq!(res_sponsor_pool, Err(Ok(Error::Paused)));
 
     // Unpause restores functionality
     s.client.unpause();
 
     s.client
-        .deposit_sponsor_pool(&sponsor, &id, &5_000, &1_000_000, &1_000_000);
+        .deposit_sponsor_pool(&sponsor, &id, &5_000, &1_000_000);
 
     let accepted2 = s.client.donate(&donor, &id, &100);
     assert_eq!(accepted2, 100);

@@ -90,7 +90,7 @@ fn main_calls_stay_within_their_resource_ceilings() {
     check(&s, "create_campaign");
 
     s.client
-        .deposit_sponsor_pool(&sponsor, &id, &5_000, &1_000_000, &1_000_000);
+        .deposit_sponsor_pool(&sponsor, &id, &5_000, &1_000_000);
 
     start(&s);
     s.client.donate(&donor, &id, &400);
