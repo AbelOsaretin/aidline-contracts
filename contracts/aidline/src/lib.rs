@@ -3262,6 +3262,15 @@ impl Aidline {
         Ok(remaining.max(0))
     }
 
+    /// Returns the remaining fundable capacity (`goal - raised`, clamped at `0`)
+    /// before `campaign_id` reaches its funding goal.
+    ///
+    /// # Errors
+    /// - [`Error::CampaignNotFound`]: no campaign with `campaign_id` exists.
+    pub fn get_campaign_headroom(env: Env, campaign_id: u64) -> Result<i128, Error> {
+        Self::remaining_to_goal(env, campaign_id)
+    }
+
     /// Returns the next unreleased milestone index and its scheduled amount `(index, amount)`,
     /// or `None` if all milestones have been released.
     ///
@@ -3275,6 +3284,20 @@ impl Aidline {
         } else {
             Ok(None)
         }
+    }
+
+    /// Returns the milestone amount schedule and the count of released milestones
+    /// `(milestones, milestones_released)` for `campaign_id` without returning
+    /// the full [`Campaign`] record.
+    ///
+    /// # Errors
+    /// - [`Error::CampaignNotFound`]: no campaign with `campaign_id` exists.
+    pub fn get_campaign_milestones(
+        env: Env,
+        campaign_id: u64,
+    ) -> Result<(Vec<i128>, u32), Error> {
+        let campaign = storage::campaign(&env, campaign_id)?;
+        Ok((campaign.milestones, campaign.milestones_released))
     }
 
     /// Extends the storage TTL of `campaign_id` so a quiet campaign does not
@@ -3419,6 +3442,21 @@ impl Aidline {
         numerator / campaign.raised
     }
 
+    /// Returns `(true, estimated_amount)` if `donor` can claim a positive refund
+    /// for `campaign_id`, or `(false, 0)` otherwise.
+    ///
+    /// Pairs [`is_refundable`] and [`refundable_amount`] in one read-only call so
+    /// clients can verify donor eligibility and display the exact payout matching
+    /// [`refund`] without breaking the existing [`is_refundable`] signature.
+    pub fn is_refundable_for(env: Env, campaign_id: u64, donor: Address) -> (bool, i128) {
+        let amount = Self::refundable_amount(env, campaign_id, donor);
+        if amount > 0 {
+            (true, amount)
+        } else {
+            (false, 0)
+        }
+    }
+
     /// Returns the slashed verifier bond amount held for `campaign_id`'s donors.
     pub fn slashed_recovery(env: Env, campaign_id: u64) -> i128 {
         storage::slashed_recovery(&env, campaign_id)
@@ -3480,6 +3518,25 @@ impl Aidline {
     /// Returns the [`Pledge`] with the given `pledge_id`, or `None`.
     pub fn get_pledge(env: Env, pledge_id: u64) -> Option<Pledge> {
         storage::pledge(&env, pledge_id)
+    }
+
+    /// Returns all active, non-exhausted [`Pledge`] records for `campaign_id`.
+    ///
+    /// Cancelled pledges (`active == false`) and fully pulled pledges
+    /// (`pulled_amount >= pledged_amount`) are excluded. Returns an empty
+    /// vector if no active pledges exist for `campaign_id`.
+    pub fn get_active_pledges_for_campaign(env: Env, campaign_id: u64) -> Vec<Pledge> {
+        let pledge_ids = storage::campaign_pledges(&env, campaign_id);
+        let mut active = Vec::new(&env);
+        for pledge_id in pledge_ids.iter() {
+            if let Some(p) = storage::pledge(&env, pledge_id)
+                && p.active
+                && p.pulled_amount < p.pledged_amount
+            {
+                active.push_back(p);
+            }
+        }
+        active
     }
 
     /// Returns the list of verifiers who have approved milestone `milestone_index`.

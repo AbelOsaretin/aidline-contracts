@@ -539,6 +539,32 @@ fn remaining_to_goal_returns_campaign_not_found_for_unknown_id() {
 }
 
 #[test]
+fn get_campaign_headroom_tracks_remaining_fundable_capacity() {
+    let s = Setup::new();
+    let id = s.campaign(); // goal: 1000
+
+    // Before donations: full goal capacity remains, requires no auth
+    assert_eq!(s.client.get_campaign_headroom(&id), 1000);
+    assert!(s.env.auths().is_empty());
+
+    // After partial donation of 300: 700 remains
+    let donor = s.donor(1000);
+    s.client.donate(&donor, &id, &300);
+    assert_eq!(s.client.get_campaign_headroom(&id), 700);
+
+    // After reaching goal (1000 raised): 0 remains
+    s.client.donate(&donor, &id, &700);
+    assert_eq!(s.client.get_campaign_headroom(&id), 0);
+}
+
+#[test]
+fn get_campaign_headroom_returns_campaign_not_found_for_unknown_id() {
+    let s = Setup::new();
+    let res = s.client.try_get_campaign_headroom(&99_999);
+    assert_eq!(res, Err(Ok(Error::CampaignNotFound)));
+}
+
+#[test]
 fn next_milestone_returns_correct_milestone_across_approvals() {
     let s = Setup::new();
     let id = s.campaign(); // milestones: [300, 300, 400]
@@ -567,6 +593,43 @@ fn next_milestone_returns_correct_milestone_across_approvals() {
 fn next_milestone_returns_campaign_not_found_for_unknown_id() {
     let s = Setup::new();
     let res = s.client.try_next_milestone(&99_999);
+    assert_eq!(res, Err(Ok(Error::CampaignNotFound)));
+}
+
+#[test]
+fn get_campaign_milestones_returns_schedule_and_released_count() {
+    let s = Setup::new();
+    let id = s.campaign(); // milestones: [300, 300, 400]
+    let expected = vec![&s.env, 300, 300, 400];
+
+    // Before approvals: full schedule with 0 released, requires no auth
+    assert_eq!(s.client.get_campaign_milestones(&id), (expected.clone(), 0));
+    assert!(s.env.auths().is_empty());
+
+    let donor = s.donor(1000);
+    s.client.donate(&donor, &id, &1000);
+
+    // Released counter increments after each milestone approval
+    s.client.approve_milestone(&id, &s.proof());
+    assert_eq!(s.client.get_campaign_milestones(&id), (expected.clone(), 1));
+
+    s.client.approve_milestone(&id, &s.proof());
+    assert_eq!(s.client.get_campaign_milestones(&id), (expected.clone(), 2));
+
+    s.client.approve_milestone(&id, &s.proof());
+    assert_eq!(s.client.get_campaign_milestones(&id), (expected.clone(), 3));
+
+    let campaign = s.client.get_campaign(&id);
+    assert_eq!(
+        (campaign.milestones, campaign.milestones_released),
+        (expected, 3)
+    );
+}
+
+#[test]
+fn get_campaign_milestones_returns_campaign_not_found_for_unknown_id() {
+    let s = Setup::new();
+    let res = s.client.try_get_campaign_milestones(&99_999);
     assert_eq!(res, Err(Ok(Error::CampaignNotFound)));
 }
 
