@@ -32,7 +32,8 @@
 //!    `pool.remaining >= 0`, `pool.matched >= 0`, `bond.remaining >= 0`.
 //! 2. **Released never exceeds raised.** `campaign.released <= campaign.raised`.
 //! 3. **Released never exceeds goal.** `campaign.released <= campaign.goal`.
-//! 4. **Raised stays within goal plus bond additions.** `campaign.raised <= campaign.goal + bond_deposited`.
+//! 4. **Raised stays within goal.** `campaign.raised <= campaign.goal` and
+//!    `slashed_recovery <= bond_deposited`.
 //! 5. **Milestone counters are consistent.** `milestones_released <= milestones.len()`.
 //! 6. **Sponsor pool accounting is consistent.** `pool.matched + pool.remaining == pool.deposited`.
 //! 7. **Bond accounting is consistent.** `bond_remaining <= bond_deposited`.
@@ -216,6 +217,7 @@ struct Model {
     sponsor_matched: i128,
     bond_deposited: i128,
     bond_remaining: i128,
+    slashed_recovery: i128,
 }
 
 impl Model {
@@ -226,6 +228,7 @@ impl Model {
         assert!(self.sponsor_remaining >= 0, "sponsor_remaining < 0");
         assert!(self.sponsor_matched >= 0, "sponsor_matched < 0");
         assert!(self.bond_remaining >= 0, "bond_remaining < 0");
+        assert!(self.slashed_recovery >= 0, "slashed_recovery < 0");
 
         // 2. Released never exceeds raised
         assert!(self.released <= self.raised, "released > raised");
@@ -233,10 +236,11 @@ impl Model {
         // 3. Released never exceeds goal
         assert!(self.released <= self.goal, "released > goal");
 
-        // 4. Raised stays within goal plus slashed bond compensation
+        // 4. Raised stays within goal and slashed recovery stays within bond deposited
+        assert!(self.raised <= self.goal, "raised > goal");
         assert!(
-            self.raised <= self.goal + self.bond_deposited,
-            "raised > goal + bond_deposited"
+            self.slashed_recovery <= self.bond_deposited,
+            "slashed_recovery > bond_deposited"
         );
 
         // 5. Milestone counters are consistent
@@ -327,6 +331,7 @@ fuzz_target!(|data: &[u8]| {
         sponsor_matched: 0,
         bond_deposited: 0,
         bond_remaining: 0,
+        slashed_recovery: 0,
     };
 
     let mut sponsor_pool_active = false;
@@ -477,6 +482,7 @@ fuzz_target!(|data: &[u8]| {
                         .is_ok()
                     {
                         model.bond_remaining -= slash_amount;
+                        model.slashed_recovery += slash_amount;
                         let c = client.get_campaign(&campaign_id);
                         model.raised = c.raised;
                     }
@@ -506,16 +512,28 @@ fuzz_target!(|data: &[u8]| {
         } else {
             0
         };
-        let campaign_escrow = (model.raised - model.released - total_refunded).max(0);
+        let campaign_escrow =
+            (model.raised - model.released + model.slashed_recovery - total_refunded).max(0);
         let expected_balance = campaign_escrow + sponsor_hold + bond_hold;
 
         assert!(
-            contract_balance <= expected_balance + 100, // +100 for integer division dust
-            "contract_balance {} > expected {} + 100 (raised={} released={} refunded={} sponsor_hold={} bond_hold={})",
+            contract_balance >= (model.raised - model.released - total_refunded).max(0),
+            "contract_balance {} < unreleased donations {} (raised={} released={} refunded={})",
+            contract_balance,
+            (model.raised - model.released - total_refunded).max(0),
+            model.raised,
+            model.released,
+            total_refunded,
+        );
+        assert_eq!(
+            contract_balance,
+            expected_balance,
+            "contract_balance {} != expected {} (raised={} released={} slashed={} refunded={} sponsor_hold={} bond_hold={})",
             contract_balance,
             expected_balance,
             model.raised,
             model.released,
+            model.slashed_recovery,
             total_refunded,
             sponsor_hold,
             bond_hold,

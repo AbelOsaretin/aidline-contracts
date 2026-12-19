@@ -661,6 +661,7 @@ impl Aidline {
             deregistered_at: 0,
         };
         storage::save_verifier_bond(&env, &bond);
+        storage::set_total_bonded(&env, storage::total_bonded(&env) + bond_amount);
         storage::set_verifier(&env, &verifier, true);
 
         VerifierBondPosted {
@@ -761,6 +762,10 @@ impl Aidline {
         bond.remaining = 0;
         bond.status = BondStatus::Withdrawn;
         storage::save_verifier_bond(&env, &bond);
+        storage::set_total_bonded(
+            &env,
+            storage::total_bonded(&env).saturating_sub(withdrawable),
+        );
 
         Self::transfer_if_positive(
             &env,
@@ -837,6 +842,12 @@ impl Aidline {
             bond.status = BondStatus::Slashed;
         }
         storage::save_verifier_bond(&env, &bond);
+        // Transition slashed collateral from bond custody into campaign recovery
+        // custody without double-counting in campaign.raised.
+        storage::set_total_bonded(
+            &env,
+            storage::total_bonded(&env).saturating_sub(slash_amount),
+        );
         Self::bump_verifier(&env, &verifier, |s| s.total_slashed += slash_amount);
 
         let recovery = storage::slashed_recovery(&env, campaign_id);
@@ -2934,6 +2945,10 @@ impl Aidline {
         storage::set_contribution(env, campaign_id, donor, 0);
         storage::set_unmatched_donation(env, campaign_id, donor, 0);
         storage::set_cancel_vote(env, campaign_id, donor, 0);
+        if amount > 0 {
+            let refunded = storage::total_refunded(env, campaign_id);
+            storage::set_total_refunded(env, campaign_id, refunded + amount);
+        }
         Ok((campaign, amount))
     }
 
@@ -3372,6 +3387,19 @@ impl Aidline {
     /// Returns the slashed verifier bond amount held for `campaign_id`'s donors.
     pub fn slashed_recovery(env: Env, campaign_id: u64) -> i128 {
         storage::slashed_recovery(&env, campaign_id)
+    }
+
+    /// Returns the total tokens currently held across all active and
+    /// pending-withdrawal verifier bonds.
+    pub fn total_bonded(env: Env) -> i128 {
+        storage::total_bonded(&env)
+    }
+
+    /// Returns the total token obligations held in escrow for `token`,
+    /// covering unreleased campaign escrow, slashed recovery reserves,
+    /// unclaimed streams, active sponsor pools, and verifier bonds.
+    pub fn total_obligations(env: Env, token: Address) -> i128 {
+        Self::compute_total_obligations(&env, &token)
     }
 
     /// Returns `true` if `who` is currently a registered verifier.
@@ -3915,5 +3943,73 @@ impl Aidline {
     fn is_campaign_refundable(env: &Env, campaign: &Campaign) -> bool {
         let ended = campaign.status == CampaignStatus::Cancelled || Self::is_expired(env, campaign);
         ended || Self::is_overdue(env, campaign)
+    }
+
+    /// Computes total token obligations for `token` across all non-archived
+    /// campaigns (escrow, slashed recovery, unclaimed streams, sponsor pools)
+    /// plus active/pending-withdrawal verifier bonds when `token` is the
+    /// default bond token.
+    fn compute_total_obligations(env: &Env, token: &Address) -> i128 {
+        let mut total: i128 = 0;
+
+        if *token == storage::token(env) {
+            total += storage::total_bonded(env);
+        }
+
+        let count = storage::campaign_count(env);
+        for id in 0..count {
+            let Some(campaign): Option<Campaign> =
+                env.storage().persistent().get(&types::DataKey::Campaign(id))
+            else {
+                continue;
+            };
+            if campaign.token != *token {
+                continue;
+            }
+            total += Self::campaign_obligation(env, &campaign);
+        }
+
+        total
+    }
+
+    /// Computes the remaining token obligation held in escrow for `campaign`.
+    fn campaign_obligation(env: &Env, campaign: &Campaign) -> i128 {
+        let id = campaign.id;
+        let mut total: i128 = 0;
+
+        for index in 0..campaign.milestones_released {
+            if let Some(stream) = storage::stream(env, id, index) {
+                total += (stream.total - stream.claimed).max(0);
+            }
+        }
+
+        for sponsor in storage::campaign_sponsors(env, id).iter() {
+            if let Some(pool) = storage::sponsor_pool(env, id, &sponsor) {
+                total += pool.remaining.max(0);
+            }
+        }
+
+        if campaign.status != CampaignStatus::Completed {
+            let refunded = storage::total_refunded(env, id);
+            let escrow_pool = (campaign.raised - campaign.released
+                + storage::slashed_recovery(env, id)
+                - refunded)
+                .max(0);
+
+            if escrow_pool > 0 {
+                let ended = campaign.status == CampaignStatus::Cancelled
+                    || Self::is_expired(env, campaign)
+                    || Self::is_overdue(env, campaign);
+                let all_refunded = ended
+                    && storage::campaign_donors(env, id)
+                        .iter()
+                        .all(|donor| storage::contribution(env, id, &donor) == 0);
+                if !all_refunded {
+                    total += escrow_pool;
+                }
+            }
+        }
+
+        total
     }
 }
