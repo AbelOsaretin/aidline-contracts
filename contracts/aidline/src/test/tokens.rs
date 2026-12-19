@@ -551,6 +551,25 @@ fn test_view_token() {
 }
 
 #[test]
+fn test_uninitialized_admin_and_token_return_typed_error() {
+    use crate::storage;
+    use crate::types::DataKey;
+
+    let s = Setup::new();
+    s.env.as_contract(&s.client.address, || {
+        s.env.storage().instance().remove(&DataKey::Admin);
+        s.env.storage().instance().remove(&DataKey::Token);
+        assert_eq!(storage::admin(&s.env), Err(Error::NotInitialized));
+        assert_eq!(storage::token(&s.env), Err(Error::NotInitialized));
+        assert_eq!(storage::slasher(&s.env), Err(Error::NotInitialized));
+    });
+
+    assert_eq!(s.client.try_admin(), Err(Ok(Error::NotInitialized)));
+    assert_eq!(s.client.try_token(), Err(Ok(Error::NotInitialized)));
+    assert_eq!(s.client.try_get_slasher(), Err(Ok(Error::NotInitialized)));
+}
+
+#[test]
 fn test_view_version() {
     let s = Setup::new();
     let version = s.client.version();

@@ -72,8 +72,12 @@ fn bump_until(env: &Env, key: &DataKey, timestamp: u64) {
         .extend_ttl(key, threshold, extend_to);
 }
 
-pub fn admin(env: &Env) -> Address {
-    env.storage().instance().get(&DataKey::Admin).unwrap()
+/// Returns the contract admin address, or [`Error::NotInitialized`] if missing.
+pub fn admin(env: &Env) -> Result<Address, Error> {
+    env.storage()
+        .instance()
+        .get(&DataKey::Admin)
+        .ok_or(Error::NotInitialized)
 }
 
 pub fn set_admin(env: &Env, admin: &Address) {
@@ -95,7 +99,7 @@ pub fn remove_pending_admin(env: &Env) {
 }
 
 pub fn has_role(env: &Env, role: Role, who: &Address) -> bool {
-    if role == Role::Admin && *who == admin(env) {
+    if role == Role::Admin && admin(env).is_ok_and(|a| *who == a) {
         return true;
     }
     let key = DataKey::Role(role, who.clone());
@@ -118,11 +122,11 @@ pub fn set_role(env: &Env, role: Role, who: &Address, granted: bool) {
 
 /// The address that may slash verifier bonds. Defaults to the current admin,
 /// so a deployment that never calls `set_slasher` behaves as before.
-pub fn slasher(env: &Env) -> Address {
-    env.storage()
-        .instance()
-        .get(&DataKey::Slasher)
-        .unwrap_or_else(|| admin(env))
+pub fn slasher(env: &Env) -> Result<Address, Error> {
+    match env.storage().instance().get(&DataKey::Slasher) {
+        Some(addr) => Ok(addr),
+        None => admin(env),
+    }
 }
 
 pub fn set_slasher(env: &Env, slasher: &Address) {
@@ -184,8 +188,12 @@ pub fn set_block_vote(env: &Env, campaign_id: u64, nonce: u32, donor: &Address) 
     bump(env, &key);
 }
 
-pub fn token(env: &Env) -> Address {
-    env.storage().instance().get(&DataKey::Token).unwrap()
+/// Returns the default campaign token address, or [`Error::NotInitialized`] if missing.
+pub fn token(env: &Env) -> Result<Address, Error> {
+    env.storage()
+        .instance()
+        .get(&DataKey::Token)
+        .ok_or(Error::NotInitialized)
 }
 
 pub fn set_token(env: &Env, token: &Address) {

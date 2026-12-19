@@ -129,4 +129,7 @@ pub enum Error {
 
     // Token transfer handling
     TokenTransferFailed = 68,
+
+    // Contract initialization
+    NotInitialized = 69,
 }

@@ -149,7 +149,7 @@ impl Aidline {
     /// - [`Error::Unauthorized`]: caller is not the admin or `account` is the
     ///   contract address itself.
     pub fn grant_role(env: Env, role: Role, account: Address) -> Result<(), Error> {
-        storage::admin(&env).require_auth();
+        storage::admin(&env)?.require_auth();
         if account == env.current_contract_address() {
             return Err(Error::Unauthorized);
         }
@@ -165,7 +165,7 @@ impl Aidline {
     /// # Errors
     /// - [`Error::Unauthorized`]: caller is not the admin.
     pub fn revoke_role(env: Env, role: Role, account: Address) -> Result<(), Error> {
-        storage::admin(&env).require_auth();
+        storage::admin(&env)?.require_auth();
         storage::set_role(&env, role, &account, false);
         RoleRevoked { role, account }.publish(&env);
         Ok(())
@@ -257,7 +257,7 @@ impl Aidline {
         verifier: Address,
         profile_uri: String,
     ) -> Result<(), Error> {
-        storage::admin(&env).require_auth();
+        storage::admin(&env)?.require_auth();
         storage::bump_instance(&env);
 
         if profile_uri.len() > MAX_URI_LENGTH {
@@ -294,7 +294,7 @@ impl Aidline {
     /// - [`Error::Unauthorized`]: caller is not the current admin (enforced
     ///   via `require_auth` on the stored admin address).
     pub fn set_admin(env: Env, new_admin: Address) {
-        let old_admin = storage::admin(&env);
+        let old_admin = Self::load_admin(&env);
         old_admin.require_auth();
         storage::bump_instance(&env);
         storage::set_admin(&env, &new_admin);
@@ -316,7 +316,7 @@ impl Aidline {
     /// # Errors
     /// - [`Error::Unauthorized`]: caller is not the current admin.
     pub fn nominate_admin(env: Env, candidate: Address) {
-        let current_admin = storage::admin(&env);
+        let current_admin = Self::load_admin(&env);
         current_admin.require_auth();
         storage::bump_instance(&env);
         storage::set_pending_admin(&env, &candidate);
@@ -336,7 +336,7 @@ impl Aidline {
     /// # Errors
     /// - [`Error::Unauthorized`]: caller is not the current admin.
     pub fn propose_admin(env: Env, new_admin: Address) {
-        let current_admin = storage::admin(&env);
+        let current_admin = Self::load_admin(&env);
         current_admin.require_auth();
         storage::bump_instance(&env);
         storage::set_pending_admin(&env, &new_admin);
@@ -360,7 +360,7 @@ impl Aidline {
         let pending = storage::pending_admin(&env).ok_or(Error::NoPendingAdmin)?;
         pending.require_auth();
         storage::bump_instance(&env);
-        let old_admin = storage::admin(&env);
+        let old_admin = storage::admin(&env)?;
         storage::set_admin(&env, &pending);
         storage::remove_pending_admin(&env);
 
@@ -389,7 +389,7 @@ impl Aidline {
     /// # Errors
     /// - [`Error::Unauthorized`]: caller is not the admin.
     pub fn pause(env: Env) {
-        let admin = storage::admin(&env);
+        let admin = Self::load_admin(&env);
         admin.require_auth();
         storage::bump_instance(&env);
         storage::set_paused(&env, true);
@@ -403,7 +403,7 @@ impl Aidline {
     /// # Errors
     /// - [`Error::Unauthorized`]: caller is not the admin.
     pub fn unpause(env: Env) {
-        let admin = storage::admin(&env);
+        let admin = Self::load_admin(&env);
         admin.require_auth();
         storage::bump_instance(&env);
         storage::set_paused(&env, false);
@@ -418,7 +418,7 @@ impl Aidline {
     /// # Errors
     /// - [`Error::Unauthorized`]: caller is not the admin.
     pub fn upgrade(env: Env, new_wasm_hash: BytesN<32>) {
-        let admin = storage::admin(&env);
+        let admin = Self::load_admin(&env);
         admin.require_auth();
         storage::bump_instance(&env);
         env.deployer()
@@ -445,7 +445,7 @@ impl Aidline {
     /// # Errors
     /// - [`Error::Unauthorized`]: caller is not the admin.
     pub fn migrate(env: Env) -> u32 {
-        storage::admin(&env).require_auth();
+        Self::load_admin(&env).require_auth();
         let from = storage::schema_version(&env);
         let mut version = from;
         while version < SCHEMA_VERSION {
@@ -477,7 +477,7 @@ impl Aidline {
     /// - [`Error::Unauthorized`]: caller is not the admin.
     /// - [`Error::InvalidAmount`]: `fee_bps` exceeds 200 basis points.
     pub fn set_platform_fee(env: Env, fee_bps: u32) -> Result<(), Error> {
-        storage::admin(&env).require_auth();
+        storage::admin(&env)?.require_auth();
         storage::bump_instance(&env);
         if fee_bps > MAX_PLATFORM_FEE_BPS {
             return Err(Error::InvalidAmount);
@@ -494,7 +494,7 @@ impl Aidline {
     /// # Errors
     /// - [`Error::Unauthorized`]: caller is not the admin.
     pub fn set_treasury(env: Env, treasury: Address) {
-        storage::admin(&env).require_auth();
+        Self::load_admin(&env).require_auth();
         storage::bump_instance(&env);
         storage::set_treasury(&env, &treasury);
         TreasuryUpdated { treasury }.publish(&env);
@@ -516,13 +516,13 @@ impl Aidline {
     /// - [`Error::TokenTransferFailed`]: transferring the surplus dust to `to`
     ///   failed.
     pub fn sweep_dust(env: Env, to: Address) -> Result<i128, Error> {
-        storage::admin(&env).require_auth();
+        storage::admin(&env)?.require_auth();
         storage::bump_instance(&env);
         if to == env.current_contract_address() {
             return Err(Error::Unauthorized);
         }
 
-        let token_addr = storage::token(&env);
+        let token_addr = storage::token(&env)?;
         let actual_balance =
             token::Client::new(&env, &token_addr).balance(&env.current_contract_address());
         let obligations = Self::compute_total_obligations(&env, &token_addr);
@@ -548,7 +548,7 @@ impl Aidline {
     ///
     /// Only the admin may call this. Emits [`TokenAllowlistUpdated`].
     pub fn add_allowed_token(env: Env, token: Address) {
-        storage::admin(&env).require_auth();
+        Self::load_admin(&env).require_auth();
         storage::bump_instance(&env);
         storage::set_token_allowed(&env, &token, true);
         TokenAllowlistUpdated {
@@ -562,7 +562,7 @@ impl Aidline {
     ///
     /// Only the admin may call this. Emits [`TokenAllowlistUpdated`].
     pub fn remove_allowed_token(env: Env, token: Address) {
-        storage::admin(&env).require_auth();
+        Self::load_admin(&env).require_auth();
         storage::bump_instance(&env);
         storage::set_token_allowed(&env, &token, false);
         TokenAllowlistUpdated {
@@ -589,7 +589,7 @@ impl Aidline {
     /// - [`Error::Unauthorized`]: caller is not the admin.
     /// - [`Error::InvalidAmount`]: `amount` is negative.
     pub fn set_bond_requirement(env: Env, amount: i128) -> Result<(), Error> {
-        storage::admin(&env).require_auth();
+        storage::admin(&env)?.require_auth();
         storage::bump_instance(&env);
         Self::set_bond_requirement_impl(&env, amount)
     }
@@ -619,7 +619,7 @@ impl Aidline {
     /// - [`Error::Unauthorized`]: caller is not the admin.
     /// - [`Error::InvalidAmount`]: `delay` exceeds [`MAX_BOND_WITHDRAW_DELAY`].
     pub fn set_bond_withdraw_delay(env: Env, delay: u64) -> Result<(), Error> {
-        storage::admin(&env).require_auth();
+        storage::admin(&env)?.require_auth();
         storage::bump_instance(&env);
         Self::set_bond_withdraw_delay_impl(&env, delay)
     }
@@ -686,7 +686,7 @@ impl Aidline {
 
         Self::transfer_if_positive(
             &env,
-            &storage::token(&env),
+            &storage::token(&env)?,
             &verifier,
             &env.current_contract_address(),
             bond_amount,
@@ -812,7 +812,7 @@ impl Aidline {
 
         Self::transfer_if_positive(
             &env,
-            &storage::token(&env),
+            &storage::token(&env)?,
             &env.current_contract_address(),
             &verifier,
             withdrawable,
@@ -850,7 +850,7 @@ impl Aidline {
         slash_amount: i128,
     ) -> Result<(), Error> {
         caller.require_auth();
-        if caller != storage::slasher(&env) && !storage::has_role(&env, Role::Slasher, &caller) {
+        if caller != storage::slasher(&env)? && !storage::has_role(&env, Role::Slasher, &caller) {
             return Err(Error::Unauthorized);
         }
         Self::slash_verifier_impl(env, verifier, campaign_id, slash_amount)
@@ -916,15 +916,18 @@ impl Aidline {
     /// # Errors
     /// - [`Error::Unauthorized`]: caller is not the admin.
     pub fn set_slasher(env: Env, slasher: Address) {
-        storage::admin(&env).require_auth();
-        let old = storage::slasher(&env);
+        Self::load_admin(&env).require_auth();
+        let old = Self::load_slasher(&env);
         storage::set_slasher(&env, &slasher);
         storage::bump_instance(&env);
         SlasherChanged { old, new: slasher }.publish(&env);
     }
 
     /// Returns the address that may slash verifier bonds.
-    pub fn get_slasher(env: Env) -> Address {
+    ///
+    /// # Errors
+    /// - [`Error::NotInitialized`]: the contract has not been initialized.
+    pub fn get_slasher(env: Env) -> Result<Address, Error> {
         storage::slasher(&env)
     }
 
@@ -1561,7 +1564,7 @@ impl Aidline {
             return Err(Error::WindowClosed);
         }
 
-        let blocked = if caller == storage::admin(&env) {
+        let blocked = if caller == storage::admin(&env)? {
             true
         } else {
             if storage::has_block_vote(&env, campaign_id, pending.nonce, &caller) {
@@ -3086,7 +3089,7 @@ impl Aidline {
         campaign_id: u64,
         new_verifier: Address,
     ) -> Result<(), Error> {
-        storage::admin(&env).require_auth();
+        storage::admin(&env)?.require_auth();
         Self::reassign_verifier_impl(env, campaign_id, new_verifier)
     }
 
@@ -3153,8 +3156,8 @@ impl Aidline {
         // Slashing belongs to the slasher (#111), so queueing a slash needs the
         // slasher too, or the timelock would let the admin bypass the role.
         match &action {
-            TimelockedAction::SlashVerifier(..) => storage::slasher(&env).require_auth(),
-            _ => storage::admin(&env).require_auth(),
+            TimelockedAction::SlashVerifier(..) => Self::load_slasher(&env).require_auth(),
+            _ => Self::load_admin(&env).require_auth(),
         }
         let action_id = storage::next_action_id(&env);
         let eta = env.ledger().timestamp() + TIMELOCK_DELAY;
@@ -3170,7 +3173,7 @@ impl Aidline {
     /// # Errors
     /// - [`Error::ActionNotFound`]: no queued action with `action_id` exists.
     pub fn cancel_action(env: Env, action_id: u64) -> Result<(), Error> {
-        storage::admin(&env).require_auth();
+        storage::admin(&env)?.require_auth();
         storage::queued_action(&env, action_id).ok_or(Error::ActionNotFound)?;
         storage::remove_queued_action(&env, action_id);
         ActionCancelled { action_id }.publish(&env);
@@ -3459,7 +3462,10 @@ impl Aidline {
     }
 
     /// Returns the current admin address.
-    pub fn admin(env: Env) -> Address {
+    ///
+    /// # Errors
+    /// - [`Error::NotInitialized`]: the contract has not been initialized.
+    pub fn admin(env: Env) -> Result<Address, Error> {
         storage::admin(&env)
     }
 
@@ -3469,7 +3475,10 @@ impl Aidline {
     }
 
     /// Returns the token contract address used by all campaigns.
-    pub fn token(env: Env) -> Address {
+    ///
+    /// # Errors
+    /// - [`Error::NotInitialized`]: the contract has not been initialized.
+    pub fn token(env: Env) -> Result<Address, Error> {
         storage::token(&env)
     }
 
@@ -3565,8 +3574,16 @@ impl Aidline {
 
     // ─── Internal ─────────────────────────────────────────────────────────────
 
+    fn load_admin(env: &Env) -> Address {
+        storage::admin(env).unwrap_or_else(|err| env.panic_with_error(err))
+    }
+
+    fn load_slasher(env: &Env) -> Address {
+        storage::slasher(env).unwrap_or_else(|err| env.panic_with_error(err))
+    }
+
     fn require_role(env: &Env, caller: &Address, role: Role) -> Result<(), Error> {
-        if *caller == storage::admin(env)
+        if storage::admin(env).is_ok_and(|a| *caller == a)
             || storage::has_role(env, Role::Admin, caller)
             || storage::has_role(env, role, caller)
         {
@@ -4037,7 +4054,7 @@ impl Aidline {
     fn compute_total_obligations(env: &Env, token: &Address) -> i128 {
         let mut total: i128 = 0;
 
-        if *token == storage::token(env) {
+        if storage::token(env).is_ok_and(|t| *token == t) {
             total += storage::total_bonded(env);
         }
 
