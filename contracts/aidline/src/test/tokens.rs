@@ -553,11 +553,11 @@ fn test_view_token() {
 #[test]
 fn test_view_version() {
     let s = Setup::new();
-    assert_eq!(
-        s.client.version(),
-        String::from_str(&s.env, env!("CARGO_PKG_VERSION"))
-    );
-    assert_eq!(s.client.version(), String::from_str(&s.env, "0.1.0"));
+    let version = s.client.version();
+    assert!(s.env.auths().is_empty(), "version requires no authorization");
+    assert!(!version.is_empty());
+    assert_eq!(version, String::from_str(&s.env, env!("CARGO_PKG_VERSION")));
+    assert_eq!(version, String::from_str(&s.env, "0.1.0"));
 }
 
 proptest! {

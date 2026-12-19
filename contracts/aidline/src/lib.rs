@@ -3462,7 +3462,12 @@ impl Aidline {
         storage::token(&env)
     }
 
-    /// Returns the crate version of the deployed contract.
+    /// Returns the semantic version string (`MAJOR.MINOR.PATCH`, e.g. `"0.1.0"`)
+    /// of the deployed contract, sourced from `CARGO_PKG_VERSION`.
+    ///
+    /// This view is read-only and permissionless so deployment scripts,
+    /// indexers, and off-chain tools can inspect the running contract version
+    /// without checking WASM hashes.
     pub fn version(env: Env) -> String {
         String::from_str(&env, env!("CARGO_PKG_VERSION"))
     }
