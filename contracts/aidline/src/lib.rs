@@ -3419,6 +3419,21 @@ impl Aidline {
         numerator / campaign.raised
     }
 
+    /// Returns `(true, estimated_amount)` if `donor` can claim a positive refund
+    /// for `campaign_id`, or `(false, 0)` otherwise.
+    ///
+    /// Pairs [`is_refundable`] and [`refundable_amount`] in one read-only call so
+    /// clients can verify donor eligibility and display the exact payout matching
+    /// [`refund`] without breaking the existing [`is_refundable`] signature.
+    pub fn is_refundable_for(env: Env, campaign_id: u64, donor: Address) -> (bool, i128) {
+        let amount = Self::refundable_amount(env, campaign_id, donor);
+        if amount > 0 {
+            (true, amount)
+        } else {
+            (false, 0)
+        }
+    }
+
     /// Returns the slashed verifier bond amount held for `campaign_id`'s donors.
     pub fn slashed_recovery(env: Env, campaign_id: u64) -> i128 {
         storage::slashed_recovery(&env, campaign_id)

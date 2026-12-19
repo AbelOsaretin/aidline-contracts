@@ -160,6 +160,75 @@ fn is_refundable_covers_all_statuses() {
 }
 
 #[test]
+fn is_refundable_for_inspects_donor_eligibility_and_exact_amount() {
+    let s = Setup::new();
+    let id = s.campaign(); // milestones: [300, 300, 400], goal: 1000
+    let donor1 = s.donor(1_000);
+    let donor2 = s.donor(1_000);
+    let non_donor = Address::generate(&s.env);
+
+    // Non-existent campaign returns (false, 0)
+    assert_eq!(s.client.is_refundable_for(&999_999, &donor1), (false, 0));
+
+    // Active campaign before deadline returns (false, 0) even with contributions
+    s.client.donate(&donor1, &id, &600);
+    s.client.donate(&donor2, &id, &400);
+    assert_eq!(s.client.is_refundable_for(&id, &donor1), (false, 0));
+    assert_eq!(s.client.is_refundable_for(&id, &non_donor), (false, 0));
+    assert!(s.env.auths().is_empty());
+
+    // Release milestone 0 (300) then cancel: remaining pool is 700
+    s.client.approve_milestone(&id, &s.proof());
+    s.client.cancel_campaign(&s.creator, &id);
+
+    // Cancelled campaign returns (true, exact_amount) for contributors, (false, 0) for non-donor
+    // donor1: 600 * 700 / 1000 = 420, donor2: 400 * 700 / 1000 = 280
+    assert_eq!(s.client.is_refundable_for(&id, &donor1), (true, 420));
+    assert_eq!(s.client.is_refundable_for(&id, &donor2), (true, 280));
+    assert_eq!(s.client.is_refundable_for(&id, &non_donor), (false, 0));
+
+    // Executing refund matches estimate and clears subsequent eligibility
+    let refunded = s.client.refund(&donor1, &id);
+    assert_eq!(refunded, 420);
+    assert_eq!(s.client.is_refundable_for(&id, &donor1), (false, 0));
+    assert_eq!(s.client.is_refundable_for(&id, &donor2), (true, 280));
+
+    // Expired campaign returns (true, exact_amount)
+    let s_exp = Setup::new();
+    let exp_id = s_exp.campaign();
+    let exp_donor = s_exp.donor(500);
+    s_exp.client.donate(&exp_donor, &exp_id, &500);
+    assert_eq!(s_exp.client.is_refundable_for(&exp_id, &exp_donor), (false, 0));
+    s_exp.pass_deadline();
+    assert_eq!(s_exp.client.is_refundable_for(&exp_id, &exp_donor), (true, 500));
+    assert_eq!(s_exp.client.refund(&exp_donor, &exp_id), 500);
+    assert_eq!(s_exp.client.is_refundable_for(&exp_id, &exp_donor), (false, 0));
+
+    // Overdue milestone campaign includes slashed recovery in estimate
+    let s_ov = Setup::new();
+    let bonded = s_ov.bonded_verifier(1_000, 300);
+    let now = s_ov.env.ledger().timestamp();
+    let ov_id = s_ov.client.create_campaign_with_due_dates(
+        &s_ov.creator,
+        &s_ov.beneficiary,
+        &bonded,
+        &s_ov.token.address,
+        &CampaignKind::Climate,
+        &String::from_str(&s_ov.env, "ipfs://overdue-donor-view"),
+        &(now + 30 * DAY),
+        &vec![&s_ov.env, 300, 700],
+        &vec![&s_ov.env, now + 10 * DAY, now + 20 * DAY],
+    );
+    let ov_donor = s_ov.donor(500);
+    s_ov.client.donate(&ov_donor, &ov_id, &500);
+    s_ov.env.ledger().set_timestamp(now + 11 * DAY);
+    s_ov.client.slash_verifier(&s_ov.admin, &bonded, &ov_id, &100);
+    assert_eq!(s_ov.client.is_refundable_for(&ov_id, &ov_donor), (true, 600));
+    assert_eq!(s_ov.client.refund(&ov_donor, &ov_id), 600);
+    assert_eq!(s_ov.client.is_refundable_for(&ov_id, &ov_donor), (false, 0));
+}
+
+#[test]
 fn only_creator_or_admin_can_cancel() {
     let s = Setup::new();
     let id = s.campaign();
