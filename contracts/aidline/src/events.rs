@@ -76,6 +76,7 @@ pub struct MilestoneReleased {
 
 impl MilestoneReleased {
     pub fn publish(&self, env: &Env) {
+        assert!(!self.proof_uri.is_empty(), "proof_uri must not be empty");
         env.events().publish(
             (symbol_short!("released"), self.campaign_id, self.index),
             (
