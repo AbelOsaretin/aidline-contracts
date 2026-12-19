@@ -269,7 +269,7 @@ When `pool.remaining == 0`, `apply_matching` returns 0. No error is raised; the 
 
 ### How unused funds are returned
 
-After the campaign is no longer active (Completed, Cancelled, or past its deadline), the sponsor calls `return_sponsor_pool`. The remaining pool balance is transferred back to the sponsor and the pool record is deleted.
+After the campaign is no longer active (Completed, Cancelled, or past its deadline), the sponsor calls `return_sponsor_pool`. The remaining pool balance is transferred back to the sponsor, `pool.remaining` is set to `0`, and `pool.status` is updated to `Returned` so historical metrics (`deposited`, `matched`) remain queryable.
 
 ### Why `apply_matching` is separate from `donate`
 
@@ -280,7 +280,7 @@ Soroban persistent storage does not support prefix-scanning (iterating all keys 
 - **Funds are always real.** The pool is funded up front, so `apply_matching` never mints tokens, it only moves accounting entries.
 - **Sponsors share in refunds.** The sponsor's matched amount is recorded as a `Contribution` entry, so they receive a pro-rata refund of unmatched/unreleased funds when a campaign is cancelled or expired. Additionally, `return_sponsor_pool` returns any tokens that were deposited but never matched.
 - **No overfunding.** The campaign-headroom cap ensures that matching cannot push `raised` above `goal`.
-- **One pool per sponsor per campaign.** Prevents accidental double-deposits. A sponsor must call `return_sponsor_pool` to clear a pool before creating a new one.
+- **One pool per sponsor per campaign.** Prevents accidental double-deposits. Only one matching pool may be opened per sponsor on a given campaign.
 - **Integer truncation.** All matching uses integer division truncating toward zero. This means dust can accumulate in the pool but no funds are ever created from nothing.
 
 ---
@@ -372,7 +372,11 @@ With normal donations, tokens move into the contract immediately. With pledges, 
 
 ### Token allowance semantics
 
-Before creating a pledge the donor must call `approve` on the token contract to grant the Aidline contract an allowance of at least `pledged_amount`. The contract reads the allowance at pull time via `token::Client::allowance`. If the allowance is lower than the donor's remaining pledge, the contract pulls only what is available (or skips the pledge entirely if nothing is available).
+Before creating a pledge the donor must call `approve` on the token contract to grant the Aidline contract an allowance of at least `pledged_amount` with a `live_until_ledger` (expiration ledger) extending past the campaign's `deadline`.
+
+- **Expired allowances are rejected:** Per Soroban's SEP-41 token standard, `token::Client::allowance(from, spender)` returns `0` once `live_until_ledger < env.ledger().sequence()`. `create_pledge` checks `allowance >= pledged_amount`, so an expired allowance fails with `Error::InvalidPledge`.
+- **Required expiration window (client responsibility):** SEP-41 exposes only the numeric `i128` allowance amount and does not expose `live_until_ledger` on-chain, so the contract cannot verify future expiration sequences at `create_pledge` time. Donors and frontend/CLI clients **must** configure `live_until_ledger` to cover the full campaign window through `campaign.deadline` plus a safety buffer for challenge windows, deadline extensions, and milestone finalization (at ~5 seconds per ledger, e.g., `current_ledger + ceil((deadline - now) / 5) + buffer`).
+- **Pull-time behavior:** The contract reads the allowance at pull time via `token::Client::allowance`. If the allowance has expired or is lower than the donor's remaining pledge at pull time, the contract pulls only what is available (or skips the pledge entirely if nothing is available).
 
 ### When funds are actually pulled
 
@@ -380,10 +384,10 @@ Funds are pulled inside `approve_milestone` after the verifier's signature is ve
 
 ### Proportional allocation
 
-Given a set of active pledges `[p1, p2, …, pN]` and a milestone amount `M`, each pledge's share is:
+Given a set of active pledges `[p1, p2, …, pN]` and an unfunded milestone requirement `needed = max(0, M - (raised - released))` (where `M` is the remaining unpaid milestone amount), if `needed == 0` no pledges are pulled; otherwise each pledge's share is:
 
 ```
-share_i = M * p_i.remaining / total_remaining
+share_i = needed * p_i.remaining / total_remaining
 ```
 
 where `total_remaining = sum of all p_i.remaining` for active pledges.
@@ -407,7 +411,7 @@ If a donor's token allowance is 0 or insufficient for their share:
 
 ### Donor/user experience
 
-1. Donor approves the token contract: `token.approve(donor, aidline_contract, pledged_amount, expiry)`.
+1. Donor approves the token contract with `live_until_ledger` extending past the campaign deadline (plus buffer): `token.approve(donor, aidline_contract, pledged_amount, live_until_ledger)`.
 2. Donor calls `create_pledge(donor, campaign_id, pledged_amount)`.
 3. When each milestone is approved, the contract automatically pulls the donor's proportional share.
 4. If the donor revokes their allowance, the pledge is silently skipped. Alternatively, donors can formally cancel their pledge on-chain by calling `cancel_pledge(donor, pledge_id)`, which marks the pledge inactive and emits a `PledgeCancelled` event.

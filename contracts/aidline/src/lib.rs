@@ -25,8 +25,8 @@ use soroban_sdk::{
 pub use errors::Error;
 pub use types::{
     Beneficiary, BondStatus, Campaign, CampaignKind, CampaignStatus, PendingApproval, Pledge,
-    QueuedAction, RejectionReason, Role, SponsorPool, Stream, TimelockedAction, VerifierBond,
-    VerifierStats,
+    QueuedAction, RejectionReason, Role, SponsorPool, SponsorPoolStatus, Stream, TimelockedAction,
+    VerifierBond, VerifierStats,
 };
 
 use events::{
@@ -1806,6 +1806,7 @@ impl Aidline {
             deposited: amount,
             remaining: amount,
             matched: 0,
+            status: SponsorPoolStatus::Active,
         };
         storage::save_sponsor_pool(&env, &pool);
         storage::add_campaign_sponsor(&env, campaign_id, &sponsor);
@@ -1855,6 +1856,9 @@ impl Aidline {
 
         let mut pool =
             storage::sponsor_pool(&env, campaign_id, &sponsor).ok_or(Error::SponsorPoolNotFound)?;
+        if pool.status != SponsorPoolStatus::Active {
+            return Ok(0);
+        }
 
         let mut campaign = storage::campaign(&env, campaign_id)?;
         Self::ensure_open(&env, &campaign)?;
@@ -1923,16 +1927,18 @@ impl Aidline {
     /// Returns the sponsor's unmatched pool balance after the campaign ends.
     ///
     /// Can only be called once the campaign is no longer active (completed,
-    /// cancelled, or past its deadline). The remaining pool balance is
-    /// transferred back to `sponsor` and the pool record is deleted. Emits
-    /// [`SponsorPoolReturned`] and returns the amount returned.
+    /// cancelled, or past its deadline) and the pool has not already been
+    /// returned. The remaining pool balance is transferred back to `sponsor`,
+    /// `pool.remaining` is set to `0`, and `pool.status` is marked
+    /// [`SponsorPoolStatus::Returned`] so historical metrics remain queryable.
+    /// Emits [`SponsorPoolReturned`] and returns the amount returned.
     ///
     /// # Errors
     /// - [`Error::SponsorPoolNotFound`]: no pool exists for this sponsor and
     ///   campaign.
     /// - [`Error::CampaignNotFound`]: no campaign with `campaign_id` exists.
     /// - [`Error::PoolNotReturnable`]: campaign is still active and has not
-    ///   yet expired.
+    ///   yet expired, or the pool has already been returned.
     pub fn return_sponsor_pool(
         env: Env,
         sponsor: Address,
@@ -1940,8 +1946,12 @@ impl Aidline {
     ) -> Result<i128, Error> {
         sponsor.require_auth();
 
-        let pool =
+        let mut pool =
             storage::sponsor_pool(&env, campaign_id, &sponsor).ok_or(Error::SponsorPoolNotFound)?;
+
+        if pool.status != SponsorPoolStatus::Active {
+            return Err(Error::PoolNotReturnable);
+        }
 
         let campaign = storage::campaign(&env, campaign_id)?;
 
@@ -1952,8 +1962,9 @@ impl Aidline {
         }
 
         let remaining = pool.remaining;
-        storage::remove_sponsor_pool(&env, campaign_id, &sponsor);
-        storage::remove_campaign_sponsor(&env, campaign_id, &sponsor);
+        pool.remaining = 0;
+        pool.status = SponsorPoolStatus::Returned;
+        storage::save_sponsor_pool(&env, &pool);
 
         Self::transfer_if_positive(
             &env,
@@ -1982,12 +1993,13 @@ impl Aidline {
     /// before calling this. The pledge is recorded persistently and funds are
     /// pulled proportionally when milestones are approved.
     ///
-    /// `pledged_amount` must be > 0. The campaign must be active and not
-    /// expired. Emits [`PledgeCreated`] and returns the pledge ID.
+    /// `pledged_amount` must be > 0 and <= `campaign.goal`. The campaign must be
+    /// active and not expired. Emits [`PledgeCreated`] and returns the pledge ID.
     ///
     /// # Errors
-    /// - [`Error::InvalidPledge`]: `pledged_amount` is zero or negative, or
-    ///   the donor's current token allowance is below `pledged_amount`.
+    /// - [`Error::InvalidPledge`]: `pledged_amount` is zero or negative,
+    ///   exceeds `campaign.goal`, or the donor's current token allowance is
+    ///   below `pledged_amount`.
     /// - [`Error::CampaignNotFound`]: no campaign with `campaign_id` exists.
     /// - [`Error::CampaignNotActive`] / [`Error::CampaignExpired`] / [`Error::MilestoneOverdue`]: campaign
     ///   is not open.
@@ -2007,8 +2019,16 @@ impl Aidline {
         let campaign = storage::campaign(&env, campaign_id)?;
         Self::ensure_open(&env, &campaign)?;
 
-        // Verify the donor has granted sufficient allowance.
-        // We do not transfer tokens here, they are pulled at milestone approval.
+        if pledged_amount > campaign.goal {
+            return Err(Error::InvalidPledge);
+        }
+
+        // Verify the donor has granted a non-expired, sufficient allowance.
+        // Note: SEP-41 `allowance(from, spender)` returns `0` once
+        // `live_until_ledger < current_ledger`, so expired allowances are
+        // rejected here. SEP-41 does not expose `live_until_ledger` on-chain,
+        // so callers must configure expiration past the campaign deadline
+        // (documented in `docs/ARCHITECTURE.md`).
         let tok = token::Client::new(&env, &campaign.token);
         let allowance = tok.allowance(&donor, &env.current_contract_address());
         if allowance < pledged_amount {
@@ -2543,8 +2563,14 @@ impl Aidline {
         proof_uri: String,
     ) -> Result<i128, Error> {
         let campaign_id = campaign.id;
+        let already_paid = if index == 0 {
+            campaign.emergency_advance
+        } else {
+            0
+        };
+        let remaining = milestone_amount.saturating_sub(already_paid);
         let total_pledged_pulled =
-            Self::pull_pledges(env, campaign_id, milestone_amount, &mut campaign);
+            Self::pull_pledges(env, campaign_id, remaining, &mut campaign);
 
         PledgeSettlement {
             campaign_id,
@@ -2552,13 +2578,6 @@ impl Aidline {
             total_pledged_pulled,
         }
         .publish(env);
-
-        let already_paid = if index == 0 {
-            campaign.emergency_advance
-        } else {
-            0
-        };
-        let remaining = milestone_amount.saturating_sub(already_paid);
 
         let available = campaign.raised - campaign.released;
         if available < remaining {
@@ -3605,27 +3624,36 @@ impl Aidline {
         }
     }
 
-    /// Pull pledge funds proportionally toward `milestone_amount`.
+    /// Pull pledge funds proportionally toward the unfunded portion of
+    /// `milestone_requirement`.
     ///
     /// Returns the total amount actually pulled from pledges.
     ///
     /// Algorithm:
-    /// 1. Collect all active pledges for the campaign.
-    /// 2. Compute total remaining pledge capacity.
-    /// 3. For each pledge compute its proportional share of `milestone_amount`.
-    /// 4. Clamp to: min(share, pledge.remaining, allowance).
+    /// 1. Compute available escrow (`campaign.raised - campaign.released`) and
+    ///    unfunded requirement (`needed = milestone_requirement.saturating_sub(available)`).
+    ///    If `needed == 0`, return `0` without pulling from pledges.
+    /// 2. Collect all active pledges for the campaign and total remaining pledge capacity.
+    /// 3. For each pledge compute its proportional share of `needed`.
+    /// 4. Clamp to: min(share, pledge.remaining, allowance, balance, headroom).
     /// 5. If pull > 0, transfer and record contribution.
     /// 6. If allowance == 0 or pull == 0, emit PledgeSkipped.
     ///
-    /// Rounding: each share is `milestone_amount * pledge.remaining / total_remaining`,
+    /// Rounding: each share is `needed * pledge.remaining / total_remaining`,
     /// using integer division truncated toward zero. Any unallocated remainder
-    /// stays in the milestone's direct-donation funding.
+    /// stays in the milestone's existing funded balance.
     fn pull_pledges(
         env: &Env,
         campaign_id: u64,
-        milestone_amount: i128,
+        milestone_requirement: i128,
         campaign: &mut Campaign,
     ) -> i128 {
+        let available = campaign.raised - campaign.released;
+        let needed = milestone_requirement.saturating_sub(available);
+        if needed <= 0 {
+            return 0;
+        }
+
         let tok = token::Client::new(env, &campaign.token);
         let contract_addr = env.current_contract_address();
 
@@ -3653,7 +3681,7 @@ impl Aidline {
             return 0;
         }
 
-        // Phase 2: pull proportionally.
+        // Phase 2: pull proportionally toward `needed`.
         let mut total_pulled: i128 = 0;
 
         for mut pledge in active_pledges.iter() {
@@ -3665,8 +3693,8 @@ impl Aidline {
 
             let pledge_remaining = pledge.pledged_amount - pledge.pulled_amount;
 
-            // Proportional share: milestone_amount * pledge_remaining / total_remaining.
-            let numerator = match milestone_amount.checked_mul(pledge_remaining) {
+            // Proportional share: needed * pledge_remaining / total_remaining.
+            let numerator = match needed.checked_mul(pledge_remaining) {
                 Some(n) => n,
                 None => {
                     PledgeSkipped {

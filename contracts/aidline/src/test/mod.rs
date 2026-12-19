@@ -16,6 +16,7 @@ use soroban_sdk::{
 
 use crate::{
     Aidline, AidlineClient, BondStatus, CampaignKind, CampaignStatus, Error, MIN_DONATION_AMOUNT,
+    SponsorPoolStatus,
 };
 
 /// Seconds in a day, used to build deadlines and bond delays.

@@ -36,6 +36,50 @@ fn pledge_needs_enough_allowance() {
 }
 
 #[test]
+fn pledge_rejects_expired_allowance_and_accepts_future_allowance() {
+    let s = Setup::new();
+    let id = s.campaign();
+    let donor = s.donor(1_000);
+
+    // Approve an allowance that expires shortly, then advance past its expiration ledger.
+    let short_expiry = s.env.ledger().sequence() + 5;
+    s.token
+        .approve(&donor, &s.client.address, &300, &short_expiry);
+    s.env.ledger().set_sequence_number(short_expiry + 1);
+    assert_eq!(
+        s.client.try_create_pledge(&donor, &id, &300),
+        Err(Ok(Error::InvalidPledge))
+    );
+
+    // Re-approve with a future expiration ledger covering the campaign deadline (30 days at ~5s/ledger).
+    let future_expiry = s.env.ledger().sequence() + 30 * 17_280 + 1_000;
+    s.token
+        .approve(&donor, &s.client.address, &300, &future_expiry);
+    let pledge_id = s.client.create_pledge(&donor, &id, &300);
+    assert_eq!(s.client.get_pledge(&pledge_id).unwrap().pledged_amount, 300);
+}
+
+#[test]
+fn pledge_rejects_amount_exceeding_campaign_goal_and_accepts_goal() {
+    let s = Setup::new();
+    let id = s.campaign(); // Goal 1_000
+    let donor = s.donor(2_000);
+    let expiry = s.env.ledger().sequence() + 1_000;
+    s.token.approve(&donor, &s.client.address, &1_001, &expiry);
+
+    assert_eq!(
+        s.client.try_create_pledge(&donor, &id, &1_001),
+        Err(Ok(Error::InvalidPledge))
+    );
+
+    let pledge_id = s.client.create_pledge(&donor, &id, &1_000);
+    assert_eq!(
+        s.client.get_pledge(&pledge_id).unwrap().pledged_amount,
+        1_000
+    );
+}
+
+#[test]
 fn pledge_needs_an_open_campaign() {
     let s = Setup::new();
     let donor = s.donor(1_000);
@@ -128,14 +172,71 @@ fn pledge_pulls_never_push_raised_past_the_goal() {
     let pledge_id = s.client.create_pledge(&pledger, &id, &300);
 
     s.client.donate(&donor, &id, &900);
-    s.client.approve_milestone(&id, &s.proof()); // Milestone of 300
+    // Milestones 0 and 1 (300 each) are already covered by direct escrow, so 0 is pulled.
+    s.client.approve_milestone(&id, &s.proof());
+    assert_eq!(s.client.get_pledge(&pledge_id).unwrap().pulled_amount, 0);
+    s.client.approve_milestone(&id, &s.proof());
+    assert_eq!(s.client.get_pledge(&pledge_id).unwrap().pulled_amount, 0);
+
+    // Milestone 2 (400) has 300 in escrow, so only the 100 unfunded delta is pulled.
+    s.client.approve_milestone(&id, &s.proof());
 
     let campaign = s.client.get_campaign(&id);
     assert_eq!(campaign.raised, 1_000);
     assert!(campaign.raised <= campaign.goal);
-    // Only the 100 of headroom is pulled from the pledge.
     assert_eq!(s.client.get_pledge(&pledge_id).unwrap().pulled_amount, 100);
     assert_eq!(s.token.balance(&pledger), 900);
+}
+
+#[test]
+fn pledge_pulls_zero_when_escrow_already_covers_milestone() {
+    let s = Setup::new();
+    let id = s.campaign(); // Milestone 0 = 300
+    let pledger = s.donor(1_000);
+    let donor = s.donor(300);
+    let expiry = s.env.ledger().sequence() + 1_000;
+    s.token.approve(&pledger, &s.client.address, &300, &expiry);
+    let pledge_id = s.client.create_pledge(&pledger, &id, &300);
+
+    s.client.donate(&donor, &id, &300);
+    s.client.approve_milestone(&id, &s.proof());
+
+    assert_eq!(s.token.balance(&s.beneficiary), 300);
+    assert_eq!(s.client.get_campaign(&id).raised, 300);
+    assert_eq!(s.client.get_pledge(&pledge_id).unwrap().pulled_amount, 0);
+    assert_eq!(s.token.balance(&pledger), 1_000);
+}
+
+#[test]
+fn pledge_pulls_only_unfunded_milestone_delta() {
+    let s = Setup::new();
+    let id = s.campaign(); // Milestones: [300, 300, 400]
+    let pledger_a = s.donor(1_000);
+    let pledger_b = s.donor(1_000);
+    let donor = s.donor(300);
+    let expiry = s.env.ledger().sequence() + 1_000;
+    s.token.approve(&pledger_a, &s.client.address, &300, &expiry);
+    s.token.approve(&pledger_b, &s.client.address, &300, &expiry);
+    let pid_a = s.client.create_pledge(&pledger_a, &id, &300);
+    let pid_b = s.client.create_pledge(&pledger_b, &id, &300);
+
+    // Milestone 0 (300) with 200 in escrow: pulls only 100 total (50 each).
+    s.client.donate(&donor, &id, &200);
+    s.client.approve_milestone(&id, &s.proof());
+
+    assert_eq!(s.token.balance(&s.beneficiary), 300);
+    assert_eq!(s.client.get_campaign(&id).raised, 300);
+    assert_eq!(s.client.get_pledge(&pid_a).unwrap().pulled_amount, 50);
+    assert_eq!(s.client.get_pledge(&pid_b).unwrap().pulled_amount, 50);
+
+    // Milestone 1 (300) with 100 in escrow: pulls only 200 total (100 each).
+    s.client.donate(&donor, &id, &100);
+    s.client.approve_milestone(&id, &s.proof());
+
+    assert_eq!(s.token.balance(&s.beneficiary), 600);
+    assert_eq!(s.client.get_campaign(&id).raised, 600);
+    assert_eq!(s.client.get_pledge(&pid_a).unwrap().pulled_amount, 150);
+    assert_eq!(s.client.get_pledge(&pid_b).unwrap().pulled_amount, 150);
 }
 
 #[test]
@@ -309,12 +410,12 @@ fn pledge_pull_overflow_skips_pledge_safely() {
         &milestones,
     );
 
-    let donor_overflow = s.donor(i128::MAX / 2);
+    let donor_overflow = s.donor(milestone_val);
     let donor_normal = s.donor(1_000);
     let donor_direct = s.donor(milestone_val);
     let expiry = s.env.ledger().sequence() + 1_000;
 
-    let pledge_large = i128::MAX / 2;
+    let pledge_large = milestone_val;
     s.token
         .approve(&donor_overflow, &s.client.address, &pledge_large, &expiry);
     s.token
@@ -323,26 +424,28 @@ fn pledge_pull_overflow_skips_pledge_safely() {
     let pid_overflow = s.client.create_pledge(&donor_overflow, &id, &pledge_large);
     let pid_normal = s.client.create_pledge(&donor_normal, &id, &5);
 
-    // Direct donation covers milestone so that approval can succeed even if pledges are skipped
-    s.client.donate(&donor_direct, &id, &milestone_val);
+    // Partial direct donation leaves 100 needed so pull_pledges runs and hits
+    // needed * pledge_large overflow on i128::MAX.
+    s.client.donate(&donor_direct, &id, &(milestone_val - 100));
 
     // Initial balances
     assert_eq!(s.token.balance(&donor_overflow), pledge_large);
     assert_eq!(s.token.balance(&donor_normal), 1_000);
 
-    // Approve milestone: milestone_val * pledge_large overflows i128::MAX.
-    // Instead of falling back to i128::MAX and draining donor_overflow,
-    // it skips donor_overflow safely.
-    s.client.approve_milestone(&id, &s.proof());
+    // Approve milestone: 100 * pledge_large overflows i128::MAX.
+    // Instead of panicking or draining donor_overflow, pull_pledges skips
+    // donor_overflow safely and approval fails cleanly with MilestoneNotFunded.
+    assert_eq!(
+        s.client.try_approve_milestone(&id, &s.proof()),
+        Err(Ok(Error::MilestoneNotFunded))
+    );
 
     // donor_overflow was safely skipped - balance untouched and pulled_amount is 0
     assert_eq!(s.token.balance(&donor_overflow), pledge_large);
     assert_eq!(s.client.get_pledge(&pid_overflow).unwrap().pulled_amount, 0);
 
-    // donor_normal (5 tokens) does not overflow and was processed
+    // donor_normal balance and pledge are untouched
     let pledge_normal = s.client.get_pledge(&pid_normal).unwrap();
-    assert_eq!(
-        s.token.balance(&donor_normal),
-        1_000 - pledge_normal.pulled_amount
-    );
+    assert_eq!(pledge_normal.pulled_amount, 0);
+    assert_eq!(s.token.balance(&donor_normal), 1_000);
 }
