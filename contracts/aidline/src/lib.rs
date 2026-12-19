@@ -1578,12 +1578,14 @@ impl Aidline {
             return Err(Error::DonationsAlreadyStarted);
         }
 
+        let old_uri = campaign.metadata_uri.clone();
         campaign.metadata_uri = new_metadata_uri.clone();
         storage::save_campaign(&env, &campaign);
 
         MetadataUpdated {
             campaign_id,
-            new_metadata_uri,
+            old_uri,
+            new_uri: new_metadata_uri,
         }
         .publish(&env);
 

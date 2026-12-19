@@ -39,7 +39,7 @@ The backend indexer and off-chain analytics listen to these events to reconstruc
 | `ContractPaused` | `paused` | `(symbol, admin)` | `()` (empty) | `pause` |
 | `ContractUnpaused` | `unpaused` | `(symbol, admin)` | `()` (empty) | `unpause` |
 | `ContractUpgraded` | `upgraded` | `(symbol,)` | `new_wasm_hash` | `upgrade` |
-| `MetadataUpdated` | `meta_upd` | `(symbol, campaign_id)` | `new_metadata_uri` | `update_metadata` |
+| `MetadataUpdated` | `meta_upd` | `(symbol, campaign_id)` | `(old_uri, new_uri)` | `update_metadata` |
 | `CampaignExtended` | `cmp_ext` | `(symbol, campaign_id)` | `(old_deadline, new_deadline)` | `extend_deadline`, `extend_deadline_by` |
 | `RoleGranted` | `role_grnt` | `(symbol, role)` | `account` | `grant_role` |
 | `RoleRevoked` | `role_rvk` | `(symbol, role)` | `account` | `revoke_role` |
@@ -337,9 +337,10 @@ Emitted when the admin upgrades the contract's Wasm executable bytecode.
 Emitted when the campaign creator updates the metadata URI before donations begin.
 - **Fields in code**:
   1. `campaign_id: u64`
-  2. `new_metadata_uri: String`
+  2. `old_uri: String`
+  3. `new_uri: String`
 - **Topics**: `(symbol_short!("meta_upd"), campaign_id: u64)`
-- **Data**: `new_metadata_uri: String`
+- **Data**: `(old_uri: String, new_uri: String)`
 - **Emitted by**: `update_metadata`
 
 ### 30. `CampaignExtended`

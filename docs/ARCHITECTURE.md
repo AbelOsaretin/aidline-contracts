@@ -208,7 +208,7 @@ Sponsors are also included in the refund pool (their `Contribution` entry tracks
 | `paused` | `admin` | none |
 | `unpaused` | `admin` | none |
 | `upgraded` | none | `new_wasm_hash` |
-| `meta_upd` | `campaign_id` | `new_metadata_uri` |
+| `meta_upd` | `campaign_id` | `old_uri`, `new_uri` |
 | `cmp_ext` | `campaign_id` | `old_deadline`, `new_deadline` |
 | `fee_upd` | none | `fee_bps` |
 | `tres_upd` | none | `treasury` |

@@ -1,4 +1,5 @@
 use super::*;
+use soroban_sdk::{Symbol, TryFromVal, Val, symbol_short};
 
 // ─── Metadata update tests ───────────────────────────────────────────────────
 
@@ -13,11 +14,28 @@ fn creator_can_update_metadata_before_donations() {
         String::from_str(&s.env, "ipfs://flood-relief")
     );
 
+    let old_uri = initial.metadata_uri.clone();
     let new_uri = String::from_str(&s.env, "ipfs://flood-relief-corrected-story");
     s.client.update_metadata(&id, &new_uri);
+    let events = s.env.events().all().filter_by_contract(&s.client.address);
     assert!(
-        !s.env.events().all().events().is_empty(),
-        "MetadataUpdated event should be emitted"
+        events.events().iter().any(|ev| {
+            let soroban_sdk::xdr::ContractEventBody::V0(body) = &ev.body;
+            if body.topics.len() != 2 {
+                return false;
+            }
+            let topic0 = Symbol::try_from_val(&s.env, &body.topics[0]);
+            let topic1 = Val::try_from_val(&s.env, &body.topics[1])
+                .ok()
+                .and_then(|v| u64::try_from_val(&s.env, &v).ok());
+            let data = Val::try_from_val(&s.env, &body.data)
+                .ok()
+                .and_then(|v| <(String, String)>::try_from_val(&s.env, &v).ok());
+            topic0 == Ok(symbol_short!("meta_upd"))
+                && topic1 == Some(id)
+                && data == Some((old_uri.clone(), new_uri.clone()))
+        }),
+        "MetadataUpdated event should be emitted with old and new URIs"
     );
 
     let updated = s.client.get_campaign(&id);

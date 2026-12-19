@@ -772,14 +772,15 @@ impl ContractUpgraded {
 
 pub struct MetadataUpdated {
     pub campaign_id: u64,
-    pub new_metadata_uri: String,
+    pub old_uri: String,
+    pub new_uri: String,
 }
 
 impl MetadataUpdated {
     pub fn publish(&self, env: &Env) {
         env.events().publish(
             (symbol_short!("meta_upd"), self.campaign_id),
-            self.new_metadata_uri.clone(),
+            (self.old_uri.clone(), self.new_uri.clone()),
         );
     }
 }
