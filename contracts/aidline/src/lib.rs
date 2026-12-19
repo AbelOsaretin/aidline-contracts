@@ -3457,9 +3457,11 @@ impl Aidline {
         Self::close_verifier_assignments(env, &campaign.verifiers);
         Self::bump_all_verifiers(env, &campaign.verifiers, |s| s.campaigns_cancelled += 1);
         if let Some(caller) = cancelled_by {
+            let unreleased_amount = campaign.raised.saturating_sub(campaign.released);
             CampaignCancelled {
                 campaign_id: campaign.id,
                 caller: caller.clone(),
+                unreleased_amount,
             }
             .publish(env);
         }
@@ -3582,9 +3584,11 @@ impl Aidline {
         let caller = cancelled_by
             .cloned()
             .unwrap_or_else(|| env.current_contract_address());
+        let unreleased_amount = campaign.raised.saturating_sub(campaign.released);
         CampaignCancelled {
             campaign_id: campaign.id,
             caller,
+            unreleased_amount,
         }
         .publish(env);
         Ok(())

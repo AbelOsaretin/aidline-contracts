@@ -81,13 +81,14 @@ impl MilestoneReleased {
 pub struct CampaignCancelled {
     pub campaign_id: u64,
     pub caller: Address,
+    pub unreleased_amount: i128,
 }
 
 impl CampaignCancelled {
     pub fn publish(&self, env: &Env) {
         env.events().publish(
             (symbol_short!("canceled"), self.campaign_id),
-            self.caller.clone(),
+            (self.caller.clone(), self.unreleased_amount),
         );
     }
 }

@@ -14,7 +14,7 @@ The backend indexer and off-chain analytics listen to these events to reconstruc
 | `Donated` | `donated` | `(symbol, campaign_id, donor)` | `amount` | `donate` |
 | `MilestoneReleased` | `released` | `(symbol, campaign_id, index)` | `(amount, fee, net_transferred, proof_uri)` | `approve_milestone`, `approve_milestone_multisig` |
 | `MilestoneRejected` | `rejected` | `(symbol, campaign_id, index)` | `(reason, details_uri)` | `reject_milestone` |
-| `CampaignCancelled` | `canceled` | `(symbol, campaign_id)` | `caller` | `cancel_campaign`, `reject_milestone`, `refund`, `vote_cancel`, `execute_vote_cancel` |
+| `CampaignCancelled` | `canceled` | `(symbol, campaign_id)` | `(caller, unreleased_amount)` | `cancel_campaign`, `reject_milestone`, `refund`, `vote_cancel`, `execute_vote_cancel` |
 | `Refunded` | `refunded` | `(symbol, campaign_id, donor)` | `amount` | `refund` |
 | `VerifierUpdated` | `verifier` | `(symbol, verifier)` | `active` | `add_verifier`, `remove_verifier` |
 | `AdminChanged` | `adm_chng` | `(symbol, old)` | `new` | `set_admin` |
@@ -98,12 +98,13 @@ Emitted when a verifier rejects a pending milestone, providing a structured reas
 - **Emitted by**: `reject_milestone`
 
 ### 5. `CampaignCancelled`
-Emitted when a campaign is stopped early, opening pro-rata refunds.
+Emitted when a campaign is stopped early, opening pro-rata refunds of the remaining unreleased escrow balance.
 - **Fields in code**:
   1. `campaign_id: u64`
   2. `caller: Address`
+  3. `unreleased_amount: i128`
 - **Topics**: `(symbol_short!("canceled"), campaign_id: u64)`
-- **Data**: `caller: Address`
+- **Data**: `(caller: Address, unreleased_amount: i128)`
 - **Emitted by**: `cancel_campaign`, `reject_milestone` (fraud), `refund` (overdue milestone), `vote_cancel`, `execute_vote_cancel`
 
 ### 6. `Refunded`
