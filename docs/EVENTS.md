@@ -40,6 +40,7 @@ All entity-scoped events follow a uniform topic hierarchy:
 | `BondSlashed` | `vb_slash` | `(symbol, campaign_id, verifier)` | `slashed_amount` | `slash_bond`, `slash_verifier` |
 | `BondWithdrawDelayUpdated` | `bd_dly` | `(symbol,)` | `(old_delay, new_delay)` | `set_bond_withdraw_delay`, `execute_action` |
 | `PledgeCreated` | `pl_creat` | `(symbol, campaign_id, donor)` | `(pledge_id, pledged_amount)` | `create_pledge` |
+| `PledgeCancelled` | `pl_canc` | `(symbol, campaign_id, donor)` | `pledge_id` | `cancel_pledge` |
 | `PledgePulled` | `pl_pull` | `(symbol, campaign_id, donor)` | `(pledge_id, pulled_amount)` | `approve_milestone`, `approve_milestone_multisig` |
 | `PledgeSkipped` | `pl_skip` | `(symbol, campaign_id, donor)` | `(pledge_id, reason)` | `approve_milestone`, `approve_milestone_multisig` |
 | `PledgeSettlement` | `pl_settl` | `(symbol, campaign_id, milestone_index)` | `total_pledged_pulled` | `approve_milestone`, `approve_milestone_multisig` |
@@ -250,6 +251,16 @@ Emitted when a donor registers an allowance-backed pledge for a campaign.
 - **Topics**: `(symbol_short!("pl_creat"), campaign_id: u64, donor: Address)`
 - **Data**: `(pledge_id: u64, pledged_amount: i128)`
 - **Emitted by**: `create_pledge`
+
+### 17a. `PledgeCancelled`
+Emitted when a donor cancels an active pledge.
+- **Fields in code**:
+  1. `pledge_id: u64`
+  2. `campaign_id: u64`
+  3. `donor: Address`
+- **Topics**: `(symbol_short!("pl_canc"), campaign_id: u64, donor: Address)`
+- **Data**: `pledge_id: u64`
+- **Emitted by**: `cancel_pledge`
 
 ### 18. `PledgePulled`
 Emitted when tokens are transferred from a pledgor's allowance to cover a released milestone.
