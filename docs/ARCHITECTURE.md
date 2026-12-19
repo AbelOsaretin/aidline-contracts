@@ -177,7 +177,7 @@ All entity-scoped events use a standardized topic layout: `(action_symbol, prima
 | `MilestoneBlocked` | `blocked` | `campaign_id` | `index` | `by` |
 | `MilestoneFinalized` | `finalized` | `campaign_id` | `index` | none |
 | `MilestoneApproved` | `approved` | `campaign_id` | `milestone_index` | `verifier`, `approvals_count`, `threshold` |
-| `MilestoneRejected` | `rejected` | `campaign_id` | `index` | `reason`, `details_uri` |
+| `MilestoneRejected` | `ml_rej` | `campaign_id` | `milestone_index` | `verifier`, `reason`, `details_uri` |
 | `CampaignCancelled` | `canceled` | `campaign_id` | — | `caller`, `unreleased_amount` |
 | `CampaignCancelledWithReason` | `canceled` | `campaign_id` | — | `caller`, `reason_uri` |
 | `CampaignArchived` | `archived` | `campaign_id` | — | none |

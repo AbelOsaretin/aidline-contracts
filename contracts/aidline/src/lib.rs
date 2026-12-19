@@ -2459,7 +2459,8 @@ impl Aidline {
 
         MilestoneRejected {
             campaign_id,
-            index,
+            milestone_index: index,
+            verifier: campaign.verifier.clone(),
             reason,
             details_uri,
         }

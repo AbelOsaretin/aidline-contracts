@@ -218,11 +218,11 @@ fn test_events_emitted() {
     );
     assert_event_topic(&s, symbol_short!("canceled"));
 
-    // MilestoneRejected (`rejected`)
+    // MilestoneRejected (`ml_rej`)
     let id_rej = s.campaign();
     s.client
         .reject_milestone(&id_rej, &1, &String::from_str(&s.env, "ipfs://rejected"));
-    assert_event_topic(&s, symbol_short!("rejected"));
+    assert_event_topic(&s, symbol_short!("ml_rej"));
 
     // RoleGranted (`role_grnt`), RoleRevoked (`role_rvk`)
     let manager = Address::generate(&s.env);

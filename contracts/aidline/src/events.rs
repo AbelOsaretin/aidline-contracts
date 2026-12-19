@@ -735,9 +735,11 @@ impl MilestoneApproved {
     }
 }
 
+/// Emitted when a verifier rejects a milestone submission.
 pub struct MilestoneRejected {
     pub campaign_id: u64,
-    pub index: u32,
+    pub milestone_index: u32,
+    pub verifier: Address,
     pub reason: u32,
     pub details_uri: String,
 }
@@ -745,8 +747,12 @@ pub struct MilestoneRejected {
 impl MilestoneRejected {
     pub fn publish(&self, env: &Env) {
         env.events().publish(
-            (symbol_short!("rejected"), self.campaign_id, self.index),
-            (self.reason, self.details_uri.clone()),
+            (
+                symbol_short!("ml_rej"),
+                self.campaign_id,
+                self.milestone_index,
+            ),
+            (self.verifier.clone(), self.reason, self.details_uri.clone()),
         );
     }
 }

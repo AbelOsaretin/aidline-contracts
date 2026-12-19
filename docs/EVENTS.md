@@ -20,7 +20,7 @@ All entity-scoped events follow a uniform topic hierarchy:
 | `CampaignCreated` | `created` | `(symbol, campaign_id)` | `(creator, beneficiary, verifier, kind, goal, deadline, min_donation)` | `create_campaign`, `create_campaign_with_due_dates`, `create_multisig_campaign`, `create_campaign_min_donation` |
 | `Donated` | `donated` | `(symbol, campaign_id, donor)` | `amount` | `donate` |
 | `MilestoneReleased` | `released` | `(symbol, campaign_id, index)` | `(amount, fee, net_transferred, proof_uri, cumulative_released, is_completed)` | `approve_milestone`, `approve_milestone_multisig`, `finalize_milestone` |
-| `MilestoneRejected` | `rejected` | `(symbol, campaign_id, index)` | `(reason, details_uri)` | `reject_milestone` |
+| `MilestoneRejected` | `ml_rej` | `(symbol, campaign_id, milestone_index)` | `(verifier, reason, details_uri)` | `reject_milestone` |
 | `CampaignCancelled` | `canceled` | `(symbol, campaign_id)` | `(caller, unreleased_amount)` | `cancel_campaign`, `reject_milestone`, `refund`, `vote_cancel`, `execute_vote_cancel` |
 | `Refunded` | `refunded` | `(symbol, campaign_id, donor)` | `amount` | `refund` |
 | `VerifierUpdated` | `verifier` | `(symbol, verifier)` | `active` | `add_verifier`, `remove_verifier` |
@@ -101,14 +101,15 @@ Emitted when a milestone reaches its required verification threshold and funds a
 - **Emitted by**: `approve_milestone`, `approve_milestone_multisig`, `finalize_milestone`
 
 ### 4. `MilestoneRejected`
-Emitted when a verifier rejects a pending milestone, providing a structured reason code and details URI for off-chain auditing.
+Emitted when a verifier rejects a pending milestone, providing the verifier address, structured reason code, and details URI for off-chain auditing.
 - **Fields in code**:
   1. `campaign_id: u64`
-  2. `index: u32`
-  3. `reason: u32`
-  4. `details_uri: String`
-- **Topics**: `(symbol_short!("rejected"), campaign_id: u64, index: u32)`
-- **Data**: `(reason: u32, details_uri: String)`
+  2. `milestone_index: u32`
+  3. `verifier: Address`
+  4. `reason: u32`
+  5. `details_uri: String`
+- **Topics**: `(symbol_short!("ml_rej"), campaign_id: u64, milestone_index: u32)`
+- **Data**: `(verifier: Address, reason: u32, details_uri: String)`
 - **Emitted by**: `reject_milestone`
 
 ### 5. `CampaignCancelled`
