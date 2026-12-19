@@ -3477,6 +3477,24 @@ impl Aidline {
         storage::sponsor_pool(&env, campaign_id, &sponsor)
     }
 
+    /// Returns all active [`SponsorPool`] records for `campaign_id`.
+    ///
+    /// Iterates the campaign's registered sponsors on-chain without requiring an
+    /// external indexer, and excludes pools whose unused balance has already
+    /// been returned ([`SponsorPoolStatus::Returned`]).
+    pub fn get_sponsor_pools_for_campaign(env: Env, campaign_id: u64) -> Vec<SponsorPool> {
+        let sponsors = storage::campaign_sponsors(&env, campaign_id);
+        let mut pools = Vec::new(&env);
+        for sponsor in sponsors.iter() {
+            if let Some(pool) = storage::sponsor_pool(&env, campaign_id, &sponsor)
+                && pool.status == SponsorPoolStatus::Active
+            {
+                pools.push_back(pool);
+            }
+        }
+        pools
+    }
+
     /// Returns the [`Pledge`] with the given `pledge_id`, or `None`.
     pub fn get_pledge(env: Env, pledge_id: u64) -> Option<Pledge> {
         storage::pledge(&env, pledge_id)
