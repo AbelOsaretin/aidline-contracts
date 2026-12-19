@@ -7,6 +7,8 @@ use crate::types::{CampaignKind, Role};
 pub struct CampaignCreated {
     pub campaign_id: u64,
     pub creator: Address,
+    pub beneficiary: Address,
+    pub verifier: Address,
     pub kind: CampaignKind,
     pub goal: i128,
     pub deadline: u64,
@@ -19,6 +21,8 @@ impl CampaignCreated {
             (symbol_short!("created"), self.campaign_id),
             (
                 self.creator.clone(),
+                self.beneficiary.clone(),
+                self.verifier.clone(),
                 self.kind,
                 self.goal,
                 self.deadline,

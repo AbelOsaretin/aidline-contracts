@@ -1155,6 +1155,8 @@ impl Aidline {
         CampaignCreated {
             campaign_id: id,
             creator,
+            beneficiary: campaign.beneficiary,
+            verifier: campaign.verifier,
             kind,
             goal,
             deadline,

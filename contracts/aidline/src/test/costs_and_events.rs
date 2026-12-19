@@ -1,6 +1,6 @@
 use super::*;
 use crate::{Beneficiary, Role, TIMELOCK_DELAY, TimelockedAction};
-use soroban_sdk::{Symbol, TryFromVal, symbol_short, xdr::ContractEventBody};
+use soroban_sdk::{Symbol, TryFromVal, Val, symbol_short, xdr::ContractEventBody};
 
 fn assert_event_topic(s: &Setup, expected: Symbol) {
     let events = s.env.events().all().filter_by_contract(&s.client.address);
@@ -81,6 +81,39 @@ fn test_events_emitted() {
     // CampaignCreated (`created`)
     let id = s.campaign();
     assert_event_topic(&s, symbol_short!("created"));
+    let created_events = s.env.events().all().filter_by_contract(&s.client.address);
+    let created_campaign = s.client.get_campaign(&id);
+    assert!(
+        created_events.events().iter().any(|ev| {
+            let ContractEventBody::V0(body) = &ev.body;
+            if body.topics.len() != 2 {
+                return false;
+            }
+            let topic0 = Symbol::try_from_val(&s.env, &body.topics[0]);
+            let topic1 = Val::try_from_val(&s.env, &body.topics[1])
+                .ok()
+                .and_then(|v| u64::try_from_val(&s.env, &v).ok());
+            let data = Val::try_from_val(&s.env, &body.data).ok().and_then(|v| {
+                <(Address, Address, Address, CampaignKind, i128, u64, i128)>::try_from_val(
+                    &s.env, &v,
+                )
+                .ok()
+            });
+            topic0 == Ok(symbol_short!("created"))
+                && topic1 == Some(id)
+                && data
+                    == Some((
+                        s.creator.clone(),
+                        s.beneficiary.clone(),
+                        s.verifier.clone(),
+                        CampaignKind::Emergency,
+                        1_000,
+                        created_campaign.deadline,
+                        0,
+                    ))
+        }),
+        "expected CampaignCreated event with beneficiary and verifier payload"
+    );
 
     // MetadataUpdated (`meta_upd`) on unfunded campaign
     s.client

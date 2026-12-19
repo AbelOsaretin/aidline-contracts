@@ -10,7 +10,7 @@ The backend indexer and off-chain analytics listen to these events to reconstruc
 
 | Event Struct | Topic Symbol | Topics | Data Payload | Emitted By |
 |---|---|---|---|---|
-| `CampaignCreated` | `created` | `(symbol, campaign_id)` | `(creator, kind, goal, deadline, min_donation)` | `create_campaign`, `create_campaign_with_due_dates`, `create_multisig_campaign`, `create_campaign_min_donation` |
+| `CampaignCreated` | `created` | `(symbol, campaign_id)` | `(creator, beneficiary, verifier, kind, goal, deadline, min_donation)` | `create_campaign`, `create_campaign_with_due_dates`, `create_multisig_campaign`, `create_campaign_min_donation` |
 | `Donated` | `donated` | `(symbol, campaign_id, donor)` | `amount` | `donate` |
 | `MilestoneReleased` | `released` | `(symbol, campaign_id, index)` | `(amount, fee, net_transferred, proof_uri)` | `approve_milestone`, `approve_milestone_multisig` |
 | `MilestoneRejected` | `rejected` | `(symbol, campaign_id, index)` | `(reason, details_uri)` | `reject_milestone` |
@@ -52,12 +52,14 @@ Emitted when a new campaign is successfully opened.
 - **Fields in code**:
   1. `campaign_id: u64`
   2. `creator: Address`
-  3. `kind: CampaignKind`
-  4. `goal: i128`
-  5. `deadline: u64`
-  6. `min_donation: i128`
+  3. `beneficiary: Address`
+  4. `verifier: Address`
+  5. `kind: CampaignKind`
+  6. `goal: i128`
+  7. `deadline: u64`
+  8. `min_donation: i128`
 - **Topics**: `(symbol_short!("created"), campaign_id: u64)`
-- **Data**: `(creator: Address, kind: CampaignKind, goal: i128, deadline: u64, min_donation: i128)`
+- **Data**: `(creator: Address, beneficiary: Address, verifier: Address, kind: CampaignKind, goal: i128, deadline: u64, min_donation: i128)`
 - **Emitted by**: `create_campaign`, `create_campaign_with_due_dates`, `create_multisig_campaign`, `create_campaign_min_donation`
 
 ### 2. `Donated`
