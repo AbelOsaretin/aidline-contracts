@@ -593,3 +593,75 @@ fn set_bond_withdraw_delay_emits_event() {
         "expected BondWithdrawDelayUpdated event with old=604800, new=1209600"
     );
 }
+
+#[test]
+fn slashing_preserves_contract_token_accounting_invariant() {
+    let s = Setup::new();
+    let v1 = s.bonded_verifier(1_000, 400);
+    let v2 = s.bonded_verifier(1_000, 300);
+
+    let c0 = s.campaign(); // goal 1000
+    let c1 = s.campaign(); // goal 1000
+
+    let donor_a = s.donor(600);
+    let donor_b = s.donor(400);
+    let donor_c = s.donor(500);
+
+    s.client.donate(&donor_a, &c0, &600);
+    s.client.donate(&donor_b, &c0, &400);
+    s.client.donate(&donor_c, &c1, &500);
+
+    // Release milestone 0 (300) on c0.
+    s.client.approve_milestone(&c0, &s.proof());
+
+    let assert_invariant = |expected_bonded: i128| {
+        let actual = s.token.balance(&s.client.address);
+        let obligations = s.client.total_obligations(&s.token.address);
+        assert_eq!(s.client.total_bonded(), expected_bonded);
+        assert_eq!(actual, obligations);
+    };
+
+    // Before slashing: bonds (400 + 300 = 700) + c0 escrow (700) + c1 escrow (500) = 1900.
+    assert_invariant(700);
+    assert_eq!(s.token.balance(&s.client.address), 1_900);
+
+    // Slash v1 for 150 tokens on c0: physical balance is unchanged, 150 moves from bond
+    // custody to c0's slashed recovery pool without double-counting.
+    s.client.slash_verifier(&s.admin, &v1, &c0, &150);
+
+    let bond1 = s.client.get_verifier_bond(&v1).unwrap();
+    let bond2 = s.client.get_verifier_bond(&v2).unwrap();
+    let camp0 = s.client.get_campaign(&c0);
+    let camp1 = s.client.get_campaign(&c1);
+    assert_eq!(bond1.remaining, 250);
+    assert_eq!(s.client.slashed_recovery(&c0), 150);
+    assert_eq!(camp0.raised, 1_000);
+    assert_eq!(
+        s.token.balance(&s.client.address),
+        bond1.remaining
+            + bond2.remaining
+            + (camp0.raised - camp0.released)
+            + s.client.slashed_recovery(&c0)
+            + (camp1.raised - camp1.released)
+    );
+    assert_invariant(550);
+
+    // Cancel c0 and refund donors sequentially; invariant holds after every step.
+    s.client.cancel_campaign(&s.creator, &c0);
+    let refund_a = s.client.refund(&donor_a, &c0); // 600 * (700 + 150) / 1000 = 510
+    assert_eq!(refund_a, 510);
+    assert_invariant(550);
+
+    let refund_b = s.client.refund(&donor_b, &c0); // 400 * (700 + 150) / 1000 = 340
+    assert_eq!(refund_b, 340);
+    assert_invariant(550);
+
+    // Withdraw v1 and v2 remaining bonds after deregistration.
+    s.client.deregister_verifier(&v1, &v1);
+    s.client.deregister_verifier(&v2, &v2);
+    assert_eq!(s.client.withdraw_bond(&v1), 250);
+    assert_invariant(300);
+    assert_eq!(s.client.withdraw_bond(&v2), 300);
+    assert_invariant(0);
+    assert_eq!(s.token.balance(&s.client.address), 500);
+}

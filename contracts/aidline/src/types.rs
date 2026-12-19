@@ -375,4 +375,8 @@ pub enum DataKey {
     CampaignSponsors(u64),
     /// Compact `u32` status bitmap for lightweight read-only status checks.
     CampaignStatus(u64),
+    /// Total tokens currently held across all active and pending-withdrawal verifier bonds.
+    TotalBonded,
+    /// Total tokens already refunded or rolled over from `campaign_id`.
+    TotalRefunded(u64),
 }

@@ -292,3 +292,80 @@ fn zero_rounding_refund_skips_token_transfer_and_returns_zero() {
         "only Refunded event should be emitted without a token transfer"
     );
 }
+
+// ─── Dust recovery tests ─────────────────────────────────────────────────────
+
+#[test]
+fn sweep_dust_requires_admin_and_rejects_self_recipient() {
+    let s = Setup::new();
+    let treasury = Address::generate(&s.env);
+
+    // Non-admin invocation fails authorization.
+    let res = s.client.mock_auths(&[]).try_sweep_dust(&treasury);
+    assert_eq!(res.unwrap_err(), Err(InvokeError::Abort));
+
+    // Contract address cannot be the sweep recipient.
+    assert_eq!(
+        s.client.try_sweep_dust(&s.client.address),
+        Err(Ok(Error::Unauthorized))
+    );
+}
+
+#[test]
+fn sweep_dust_recovers_abandoned_rounding_dust_and_protects_obligations() {
+    let s = Setup::new();
+    let treasury = Address::generate(&s.env);
+
+    // Campaign 0: 3 asymmetrical donors (100, 200, 400 = 700), milestone 0 (200) released.
+    let id = s.client.create_campaign(
+        &s.creator,
+        &s.beneficiary,
+        &s.verifier,
+        &s.token.address,
+        &CampaignKind::Climate,
+        &String::from_str(&s.env, "ipfs://dust-campaign"),
+        &(s.env.ledger().timestamp() + 30 * DAY),
+        &vec![&s.env, 200, 500],
+    );
+    let donor_a = s.donor(100);
+    let donor_b = s.donor(200);
+    let donor_c = s.donor(400);
+    s.client.donate(&donor_a, &id, &100);
+    s.client.donate(&donor_b, &id, &200);
+    s.client.donate(&donor_c, &id, &400);
+    s.client.approve_milestone(&id, &s.proof());
+    s.client.cancel_campaign(&s.creator, &id);
+
+    // Active obligations on other campaigns, sponsor pools, and verifier bonds must stay protected.
+    let active_id = s.campaign();
+    let active_donor = s.donor(1_000);
+    s.client.donate(&active_donor, &active_id, &800);
+    let sponsor = s.donor(1_000_000);
+    s.client
+        .deposit_sponsor_pool(&sponsor, &active_id, &5_000, &1_000_000);
+    let _bonded = s.bonded_verifier(1_000, 500);
+
+    // When obligations equal balance, sweeping transfers 0.
+    assert_eq!(s.client.sweep_dust(&treasury), 0);
+    assert_eq!(s.token.balance(&treasury), 0);
+
+    // First two asymmetrical refunds: 71 and 142 (third donor still owes 285 + 2 dust).
+    assert_eq!(s.client.refund(&donor_a, &id), 71);
+    assert_eq!(s.client.refund(&donor_b, &id), 142);
+    // Still not finalized because donor_c has not claimed yet.
+    assert_eq!(s.client.sweep_dust(&treasury), 0);
+
+    // Third donor refunds 285; 500 - (71 + 142 + 285) = 2 stroops of dust remain.
+    assert_eq!(s.client.refund(&donor_c, &id), 285);
+    let expected_protected = 800 + 1_000_000 + 500;
+    assert_eq!(s.token.balance(&s.client.address), expected_protected + 2);
+
+    // Sweep transfers only the 2 stroops of abandoned dust and emits DustSwept.
+    assert_eq!(s.client.sweep_dust(&treasury), 2);
+    assert!(!s.env.events().all().events().is_empty());
+    assert_eq!(s.token.balance(&treasury), 2);
+    assert_eq!(s.token.balance(&s.client.address), expected_protected);
+
+    // Repeated sweep finds 0 surplus.
+    assert_eq!(s.client.sweep_dust(&treasury), 0);
+}

@@ -946,3 +946,18 @@ impl CampaignArchived {
             .publish((symbol_short!("archived"), self.campaign_id), ());
     }
 }
+
+// ─── Dust recovery ───────────────────────────────────────────────────────────
+
+/// Emitted when the admin sweeps abandoned rounding dust or surplus balance.
+pub struct DustSwept {
+    pub to: Address,
+    pub amount: i128,
+}
+
+impl DustSwept {
+    pub fn publish(&self, env: &Env) {
+        env.events()
+            .publish((symbol_short!("dust_swp"), self.to.clone()), self.amount);
+    }
+}

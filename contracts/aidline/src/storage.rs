@@ -279,6 +279,7 @@ pub fn bump_campaign_ttl(env: &Env, id: u64) -> Result<(), Error> {
         DataKey::CampaignPledges(id),
         DataKey::CampaignStart(id),
         DataKey::SlashedRecovery(id),
+        DataKey::TotalRefunded(id),
         DataKey::CancelVoteTotal(id),
     ] {
         bump_if_present(env, &key);
@@ -466,6 +467,21 @@ pub fn set_slashed_recovery(env: &Env, id: u64, amount: i128) {
     }
 }
 
+pub fn total_refunded(env: &Env, id: u64) -> i128 {
+    let key = DataKey::TotalRefunded(id);
+    env.storage().persistent().get(&key).unwrap_or(0)
+}
+
+pub fn set_total_refunded(env: &Env, id: u64, amount: i128) {
+    let key = DataKey::TotalRefunded(id);
+    if amount <= 0 {
+        env.storage().persistent().remove(&key);
+    } else {
+        env.storage().persistent().set(&key, &amount);
+        bump(env, &key);
+    }
+}
+
 pub fn campaign_donors(env: &Env, campaign_id: u64) -> Vec<Address> {
     let key = DataKey::CampaignDonors(campaign_id);
     if let Some(donors) = env.storage().persistent().get(&key) {
@@ -597,6 +613,19 @@ pub fn historical_verifier_bond(env: &Env, verifier: &Address, nonce: u32) -> Op
     let bond = env.storage().persistent().get(&key)?;
     bump(env, &key);
     Some(bond)
+}
+
+pub fn total_bonded(env: &Env) -> i128 {
+    env.storage()
+        .instance()
+        .get(&DataKey::TotalBonded)
+        .unwrap_or(0)
+}
+
+pub fn set_total_bonded(env: &Env, amount: i128) {
+    env.storage()
+        .instance()
+        .set(&DataKey::TotalBonded, &amount);
 }
 
 // ─── Issue #30: Pledge storage ────────────────────────────────────────────────
@@ -835,6 +864,7 @@ pub fn remove_campaign_state(env: &Env, campaign: &Campaign) {
         DataKey::CampaignPledges(id),
         DataKey::CampaignStart(id),
         DataKey::SlashedRecovery(id),
+        DataKey::TotalRefunded(id),
         DataKey::CancelVoteTotal(id),
         DataKey::ChallengeWindow(id),
         DataKey::PendingApproval(id),
