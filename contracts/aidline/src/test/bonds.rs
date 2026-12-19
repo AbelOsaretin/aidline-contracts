@@ -507,3 +507,44 @@ fn bond_withdraw_delay_is_capped_at_90_days() {
     // Stored delay remains unchanged at 90 days
     assert_eq!(s.client.bond_withdraw_delay(), max_delay);
 }
+
+#[test]
+fn set_bond_requirement_emits_bond_requirement_updated_event() {
+    use soroban_sdk::{Symbol, TryFromVal, Val, symbol_short, xdr::ContractEventBody};
+
+    let s = Setup::new();
+
+    s.client.set_bond_requirement(&500);
+    let first_events = s.env.events().all().filter_by_contract(&s.client.address);
+    assert!(
+        first_events.events().iter().any(|ev| {
+            let ContractEventBody::V0(body) = &ev.body;
+            if body.topics.len() != 1 {
+                return false;
+            }
+            let topic0 = Symbol::try_from_val(&s.env, &body.topics[0]);
+            let data = Val::try_from_val(&s.env, &body.data)
+                .ok()
+                .and_then(|v| <(i128, i128)>::try_from_val(&s.env, &v).ok());
+            topic0 == Ok(symbol_short!("bd_req")) && data == Some((0, 500))
+        }),
+        "expected BondRequirementUpdated event with (0, 500)"
+    );
+
+    s.client.set_bond_requirement(&1_000);
+    let second_events = s.env.events().all().filter_by_contract(&s.client.address);
+    assert!(
+        second_events.events().iter().any(|ev| {
+            let ContractEventBody::V0(body) = &ev.body;
+            if body.topics.len() != 1 {
+                return false;
+            }
+            let topic0 = Symbol::try_from_val(&s.env, &body.topics[0]);
+            let data = Val::try_from_val(&s.env, &body.data)
+                .ok()
+                .and_then(|v| <(i128, i128)>::try_from_val(&s.env, &v).ok());
+            topic0 == Ok(symbol_short!("bd_req")) && data == Some((500, 1_000))
+        }),
+        "expected BondRequirementUpdated event with (500, 1_000)"
+    );
+}

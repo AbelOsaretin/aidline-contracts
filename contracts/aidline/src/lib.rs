@@ -31,15 +31,16 @@ pub use types::{
 
 use events::{
     ActionCancelled, ActionExecuted, ActionQueued, AdminAccepted, AdminChanged, AdminNominated,
-    AdminProposed, BeneficiaryPaid, BondSlashed, BondWithdrawn, CampaignArchived,
-    CampaignCancelled, CampaignCancelledWithReason, CampaignCreated, CancelVoteWithdrawn,
-    CancelVoted, ContractPaused, ContractUnpaused, ContractUpgraded, DeadlineExtended, Donated,
-    EmergencyAdvanceReleased, MatchingApplied, MetadataUpdated, Migrated, MilestoneApproved,
-    MilestoneBlocked, MilestoneFinalized, MilestoneProposed, MilestoneRejected, MilestoneReleased,
-    PlatformFeeUpdated, PledgeCancelled, PledgeCreated, PledgePulled, PledgeSettlement,
-    PledgeSkipped, Refunded, RoleGranted, RoleRevoked, SlasherChanged, SponsorPoolDeposited,
-    SponsorPoolReturned, StreamClaimed, TokenAllowlistUpdated, TreasuryUpdated, VerifierBondPosted,
-    VerifierDeregistered, VerifierProfileUpdated, VerifierReassigned, VerifierUpdated,
+    AdminProposed, BeneficiaryPaid, BondRequirementUpdated, BondSlashed, BondWithdrawn,
+    CampaignArchived, CampaignCancelled, CampaignCancelledWithReason, CampaignCreated,
+    CancelVoteWithdrawn, CancelVoted, ContractPaused, ContractUnpaused, ContractUpgraded,
+    DeadlineExtended, Donated, EmergencyAdvanceReleased, MatchingApplied, MetadataUpdated,
+    Migrated, MilestoneApproved, MilestoneBlocked, MilestoneFinalized, MilestoneProposed,
+    MilestoneRejected, MilestoneReleased, PlatformFeeUpdated, PledgeCancelled, PledgeCreated,
+    PledgePulled, PledgeSettlement, PledgeSkipped, Refunded, RoleGranted, RoleRevoked,
+    SlasherChanged, SponsorPoolDeposited, SponsorPoolReturned, StreamClaimed,
+    TokenAllowlistUpdated, TreasuryUpdated, VerifierBondPosted, VerifierDeregistered,
+    VerifierProfileUpdated, VerifierReassigned, VerifierUpdated,
 };
 
 const MAX_MILESTONES: u32 = 20;
@@ -537,7 +538,7 @@ impl Aidline {
     /// [`register_with_bond`].
     ///
     /// Only the admin may call this. Setting `amount` to `0` disables the bond
-    /// requirement.
+    /// requirement. Emits [`BondRequirementUpdated`].
     ///
     /// # Errors
     /// - [`Error::Unauthorized`]: caller is not the admin.
@@ -545,10 +546,20 @@ impl Aidline {
     pub fn set_bond_requirement(env: Env, amount: i128) -> Result<(), Error> {
         storage::admin(&env).require_auth();
         storage::bump_instance(&env);
+        Self::set_bond_requirement_impl(&env, amount)
+    }
+
+    fn set_bond_requirement_impl(env: &Env, amount: i128) -> Result<(), Error> {
         if amount < 0 {
             return Err(Error::InvalidAmount);
         }
-        storage::set_bond_requirement(&env, amount);
+        let old_amount = storage::bond_requirement(env);
+        storage::set_bond_requirement(env, amount);
+        BondRequirementUpdated {
+            old_amount,
+            new_amount: amount,
+        }
+        .publish(env);
         Ok(())
     }
 
@@ -3104,10 +3115,7 @@ impl Aidline {
                 Self::slash_verifier_impl(env.clone(), verifier, campaign_id, slash_amount)?
             }
             TimelockedAction::SetBondRequirement(amount) => {
-                if amount < 0 {
-                    return Err(Error::InvalidAmount);
-                }
-                storage::set_bond_requirement(&env, amount);
+                Self::set_bond_requirement_impl(&env, amount)?
             }
             TimelockedAction::SetBondWithdrawDelay(delay) => {
                 if delay > MAX_BOND_WITHDRAW_DELAY {

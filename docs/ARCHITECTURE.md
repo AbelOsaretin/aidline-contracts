@@ -182,6 +182,7 @@ Sponsors are also included in the refund pool (their `Contribution` entry tracks
 | `sp_depos` | `campaign_id`, `sponsor` | `amount`, `ratio_bps`, `cap` |
 | `sp_match` | `campaign_id`, `sponsor` | `donor`, `donation_amount`, `matched_amount` |
 | `sp_ret` | `campaign_id`, `sponsor` | `amount` |
+| `bd_req` | none | `old_amount`, `new_amount` |
 | `vb_post` | `verifier` | `amount` |
 | `vb_dereg` | `verifier` | `deregistered_at` |
 | `vb_withd` | `verifier` | `amount` |

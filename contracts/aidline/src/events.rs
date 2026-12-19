@@ -303,6 +303,21 @@ impl SponsorPoolReturned {
 
 // ─── Issue #29: Verifier bonds ────────────────────────────────────────────────
 
+/// Emitted when the admin updates the required verifier bond amount.
+pub struct BondRequirementUpdated {
+    pub old_amount: i128,
+    pub new_amount: i128,
+}
+
+impl BondRequirementUpdated {
+    pub fn publish(&self, env: &Env) {
+        env.events().publish(
+            (symbol_short!("bd_req"),),
+            (self.old_amount, self.new_amount),
+        );
+    }
+}
+
 pub struct VerifierBondPosted {
     pub verifier: Address,
     pub amount: i128,

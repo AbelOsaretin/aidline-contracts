@@ -22,6 +22,7 @@ The backend indexer and off-chain analytics listen to these events to reconstruc
 | `SponsorPoolDeposited` | `sp_depos` | `(symbol, campaign_id, sponsor)` | `(amount, ratio_bps, cap)` | `deposit_sponsor_pool` |
 | `MatchingApplied` | `sp_match` | `(symbol, campaign_id, sponsor)` | `(donor, donation_amount, matched_amount)` | `apply_matching` |
 | `SponsorPoolReturned` | `sp_ret` | `(symbol, campaign_id, sponsor)` | `amount` | `return_sponsor_pool` |
+| `BondRequirementUpdated` | `bd_req` | `(symbol,)` | `(old_amount, new_amount)` | `set_bond_requirement`, `execute_action` |
 | `VerifierBondPosted` | `vb_post` | `(symbol, verifier)` | `amount` | `register_with_bond` |
 | `VerifierDeregistered` | `vb_dereg` | `(symbol, verifier)` | `deregistered_at` | `deregister_verifier` |
 | `BondWithdrawn` | `vb_withd` | `(symbol, verifier)` | `amount` | `withdraw_bond` |
@@ -377,4 +378,13 @@ Emitted once per recipient when a split-payout campaign pays out a milestone or 
 - **Topics**: `(symbol_short!("paid"), campaign_id: u64, recipient: Address)`
 - **Data**: `amount: i128`
 - **Emitted by**: `approve_milestone`, `approve_milestone_multisig`, `emergency_fast_track` (split-payout campaigns only)
+
+### 35. `BondRequirementUpdated`
+Emitted when the admin updates the required verifier bond amount.
+- **Fields in code**:
+  1. `old_amount: i128`
+  2. `new_amount: i128`
+- **Topics**: `(symbol_short!("bd_req"),)`
+- **Data**: `(old_amount: i128, new_amount: i128)`
+- **Emitted by**: `set_bond_requirement`, `execute_action`
 

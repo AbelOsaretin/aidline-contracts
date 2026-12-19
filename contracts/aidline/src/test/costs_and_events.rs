@@ -301,7 +301,9 @@ fn test_events_emitted() {
     // Fresh fixture for bond, matching, pledge, split, challenge window, stream, vote, and upgrade events.
     let s2 = Setup::new();
 
-    // VerifierBondPosted (`vb_post`), BondSlashed (`vb_slash`), VerifierDeregistered (`vb_dereg`), BondWithdrawn (`vb_withd`)
+    // BondRequirementUpdated (`bd_req`), VerifierBondPosted (`vb_post`), BondSlashed (`vb_slash`), VerifierDeregistered (`vb_dereg`), BondWithdrawn (`vb_withd`)
+    s2.client.set_bond_requirement(&500);
+    assert_event_topic(&s2, symbol_short!("bd_req"));
     let bonded = s2.donor(1_000);
     s2.client.register_with_bond(&bonded, &500);
     assert_event_topic(&s2, symbol_short!("vb_post"));
