@@ -4,6 +4,13 @@ This document provides a comprehensive reference for all contract events emitted
 
 The backend indexer and off-chain analytics listen to these events to reconstruct campaign progress, donor histories, verifier reputations, and escrow disbursements without querying on-chain storage.
 
+## Topic Convention
+
+All entity-scoped events follow a uniform topic hierarchy:
+- **Topic 0**: Action verb `Symbol` (`symbol_short!(...)`)
+- **Topic 1**: Primary entity (`campaign_id`, `action_id`, or primary actor/entity `Address`)
+- **Topic 2**: Secondary key when applicable (`milestone_index`, `donor`, `sponsor`, `verifier`, `recipient`, `new_admin`, or `Role`)
+
 ---
 
 ## Event Summary
@@ -17,7 +24,11 @@ The backend indexer and off-chain analytics listen to these events to reconstruc
 | `CampaignCancelled` | `canceled` | `(symbol, campaign_id)` | `(caller, unreleased_amount)` | `cancel_campaign`, `reject_milestone`, `refund`, `vote_cancel`, `execute_vote_cancel` |
 | `Refunded` | `refunded` | `(symbol, campaign_id, donor)` | `amount` | `refund` |
 | `VerifierUpdated` | `verifier` | `(symbol, verifier)` | `active` | `add_verifier`, `remove_verifier` |
-| `AdminChanged` | `adm_chng` | `(symbol, old)` | `new` | `set_admin` |
+| `AdminChanged` | `adm_chng` | `(symbol, old, new)` | `()` (empty) | `set_admin`, `accept_admin` |
+| `AdminProposed` | `adm_prop` | `(symbol, current_admin, pending_admin)` | `()` (empty) | `propose_admin` |
+| `AdminNominated` | `adm_nom` | `(symbol, current_admin, pending_admin)` | `()` (empty) | `nominate_admin` |
+| `AdminAccepted` | `adm_acc` | `(symbol, old_admin, new_admin)` | `()` (empty) | `accept_admin` |
+| `SlasherChanged` | `slasher` | `(symbol, old, new)` | `()` (empty) | `set_slasher` |
 | `VerifierReassigned` | `vf_reass` | `(symbol, campaign_id)` | `(old_verifier, new_verifier)` | `reassign_verifier` |
 | `SponsorPoolDeposited` | `sp_depos` | `(symbol, campaign_id, sponsor)` | `(amount, ratio_bps, cap)` | `deposit_sponsor_pool` |
 | `MatchingApplied` | `sp_match` | `(symbol, campaign_id, sponsor)` | `(donor, donation_amount, matched_amount)` | `apply_matching` |
@@ -26,7 +37,7 @@ The backend indexer and off-chain analytics listen to these events to reconstruc
 | `VerifierBondPosted` | `vb_post` | `(symbol, verifier)` | `amount` | `register_with_bond` |
 | `VerifierDeregistered` | `vb_dereg` | `(symbol, verifier)` | `deregistered_at` | `deregister_verifier` |
 | `BondWithdrawn` | `vb_withd` | `(symbol, verifier)` | `amount` | `withdraw_bond` |
-| `BondSlashed` | `vb_slash` | `(symbol, verifier, campaign_id)` | `slashed_amount` | `slash_bond` |
+| `BondSlashed` | `vb_slash` | `(symbol, campaign_id, verifier)` | `slashed_amount` | `slash_bond`, `slash_verifier` |
 | `BondWithdrawDelayUpdated` | `bd_dly` | `(symbol,)` | `(old_delay, new_delay)` | `set_bond_withdraw_delay`, `execute_action` |
 | `PledgeCreated` | `pl_creat` | `(symbol, campaign_id, donor)` | `(pledge_id, pledged_amount)` | `create_pledge` |
 | `PledgePulled` | `pl_pull` | `(symbol, campaign_id, donor)` | `(pledge_id, pulled_amount)` | `approve_milestone`, `approve_milestone_multisig` |
@@ -36,14 +47,14 @@ The backend indexer and off-chain analytics listen to these events to reconstruc
 | `MilestoneApproved` | `approved` | `(symbol, campaign_id, milestone_index)` | `(verifier, approvals_count, threshold)` | `approve_milestone`, `approve_milestone_multisig` |
 | `TokenAllowlistUpdated` | `tok_allow` | `(symbol, token)` | `allowed` | `add_allowed_token`, `remove_allowed_token` |
 | `PlatformFeeUpdated` | `fee_upd` | `(symbol,)` | `fee_bps` | `set_platform_fee` |
-| `TreasuryUpdated` | `tres_upd` | `(symbol,)` | `treasury` | `set_treasury` |
+| `TreasuryUpdated` | `tres_upd` | `(symbol, treasury)` | `()` (empty) | `set_treasury` |
 | `ContractPaused` | `paused` | `(symbol, admin)` | `()` (empty) | `pause` |
 | `ContractUnpaused` | `unpaused` | `(symbol, admin)` | `()` (empty) | `unpause` |
 | `ContractUpgraded` | `upgraded` | `(symbol,)` | `new_wasm_hash` | `upgrade` |
 | `MetadataUpdated` | `meta_upd` | `(symbol, campaign_id)` | `(old_uri, new_uri)` | `update_metadata` |
 | `CampaignExtended` | `cmp_ext` | `(symbol, campaign_id)` | `(old_deadline, new_deadline)` | `extend_deadline`, `extend_deadline_by` |
-| `RoleGranted` | `role_grnt` | `(symbol, role)` | `account` | `grant_role` |
-| `RoleRevoked` | `role_rvk` | `(symbol, role)` | `account` | `revoke_role` |
+| `RoleGranted` | `role_grnt` | `(symbol, account, role)` | `()` (empty) | `grant_role` |
+| `RoleRevoked` | `role_rvk` | `(symbol, account, role)` | `()` (empty) | `revoke_role` |
 
 ---
 
@@ -134,9 +145,9 @@ Emitted when the contract admin transfers administrative control to a new addres
 - **Fields in code**:
   1. `old: Address`
   2. `new: Address`
-- **Topics**: `(symbol_short!("adm_chng"), old: Address)`
-- **Data**: `new: Address`
-- **Emitted by**: `set_admin`
+- **Topics**: `(symbol_short!("adm_chng"), old: Address, new: Address)`
+- **Data**: `()`
+- **Emitted by**: `set_admin`, `accept_admin`
 
 ### 9. `VerifierReassigned`
 Emitted when the admin reassigns an active campaign to a new verifier.
@@ -215,9 +226,9 @@ Emitted when the admin slashes a fraudulent verifier's bond and deposits the sla
   1. `verifier: Address`
   2. `campaign_id: u64`
   3. `slashed_amount: i128`
-- **Topics**: `(symbol_short!("vb_slash"), verifier: Address, campaign_id: u64)`
+- **Topics**: `(symbol_short!("vb_slash"), campaign_id: u64, verifier: Address)`
 - **Data**: `slashed_amount: i128`
-- **Emitted by**: `slash_bond`
+- **Emitted by**: `slash_bond`, `slash_verifier`
 
 ### 16a. `BondWithdrawDelayUpdated`
 Emitted when the admin updates the verifier bond withdrawal delay.
@@ -315,8 +326,8 @@ Emitted when the admin configures or updates the platform fee rate.
 Emitted when the admin sets or updates the platform fee treasury address.
 - **Fields in code**:
   1. `treasury: Address`
-- **Topics**: `(symbol_short!("tres_upd"),)`
-- **Data**: `treasury: Address`
+- **Topics**: `(symbol_short!("tres_upd"), treasury: Address)`
+- **Data**: `()`
 - **Emitted by**: `set_treasury`
 
 ### 26. `ContractPaused`

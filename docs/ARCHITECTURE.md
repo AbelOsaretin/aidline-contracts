@@ -165,60 +165,63 @@ Sponsors are also included in the refund pool (their `Contribution` entry tracks
 
 ## Events
 
-| Event | Topics | Data |
-| --- | --- | --- |
-| `created` | `campaign_id` | `creator`, `beneficiary`, `verifier`, `kind`, `goal`, `deadline`, `min_donation` |
-| `donated` | `campaign_id`, `donor` | `amount` |
-| `em_adv` | `campaign_id`, `verifier` | `milestone_index`, `amount` |
-| `released` | `campaign_id`, `index` | `amount`, `fee`, `net_transferred`, `proof_uri`, `cumulative_released`, `is_completed` |
-| `canceled` | `campaign_id` | `caller`, `unreleased_amount` (or `caller`, `reason_uri` for `cancel_campaign_with_reason`) |
-| `refunded` | `campaign_id`, `donor` | `amount` |
-| `verifier` | `verifier` | `active` |
-| `vf_prof` | `verifier` | `profile_uri` |
-| `adm_chng` | `old_admin` | `new_admin` |
-| `adm_prop` | `current_admin` | `pending_admin` |
-| `adm_nom` | `current_admin` | `pending_admin` |
-| `adm_acc` | `old_admin` | `new_admin` |
-| `sp_depos` | `campaign_id`, `sponsor` | `amount`, `ratio_bps`, `cap` |
-| `sp_match` | `campaign_id`, `sponsor` | `donor`, `donation_amount`, `matched_amount` |
-| `sp_ret` | `campaign_id`, `sponsor` | `amount` |
-| `bd_req` | none | `old_amount`, `new_amount` |
-| `vb_post` | `verifier` | `amount` |
-| `vb_dereg` | `verifier` | `deregistered_at` |
-| `vb_withd` | `verifier` | `amount` |
-| `vb_slash` | `verifier`, `campaign_id` | `slashed_amount` |
-| `pl_creat` | `campaign_id`, `donor` | `pledge_id`, `pledged_amount` |
-| `pl_canc` | `campaign_id`, `donor` | `pledge_id` |
-| `pl_pull` | `campaign_id`, `donor` | `pledge_id`, `pulled_amount` |
-| `pl_skip` | `campaign_id`, `donor` | `pledge_id`, `reason` |
-| `pl_settl` | `campaign_id`, `milestone_index` | `total_pledged_pulled` |
-| `vf_reass` | `campaign_id` | `old_verifier`, `new_verifier` |
-| `cvote` | `campaign_id`, `donor` | `weight`, `total` |
-| `cvote_wd` | `campaign_id`, `donor` | `weight`, `total` |
-| `claimed` | `campaign_id` | `amount` |
-| `proposed` | `campaign_id`, `index` | `ready_at` |
-| `blocked` | `campaign_id`, `index` | `by` |
-| `finalized` | `campaign_id`, `index` | none |
-| `slasher` | none | `old`, `new` |
-| `migrated` | none | `from`, `to` |
-| `paid` | `campaign_id`, `recipient` | `amount` |
-| `approved` | `campaign_id`, `milestone_index` | `verifier`, `approvals_count`, `threshold` |
-| `rejected` | `campaign_id`, `milestone_index` | `reason`, `details_uri` |
-| `tok_allow` | `token` | `allowed` |
-| `paused` | `admin` | none |
-| `unpaused` | `admin` | none |
-| `upgraded` | none | `new_wasm_hash` |
-| `meta_upd` | `campaign_id` | `old_uri`, `new_uri` |
-| `cmp_ext` | `campaign_id` | `old_deadline`, `new_deadline` |
-| `fee_upd` | none | `fee_bps` |
-| `tres_upd` | none | `treasury` |
-| `role_grnt` | `role` | `account` |
-| `role_rvk` | `role` | `account` |
-| `tl_queue` | `action_id` | `eta` |
-| `tl_cancel` | `action_id` | none |
-| `tl_exec` | `action_id` | none |
-| `archived` | `campaign_id` | none |
-| `bd_dly` | none | `old_delay`, `new_delay` |
+All entity-scoped events use a standardized topic layout: `(action_symbol, primary_entity [, secondary_key])`, where `Topic 0` is the action symbol, `Topic 1` is the primary entity (`campaign_id`, `action_id`, or primary actor/entity `Address`), and `Topic 2` is the secondary key (`milestone_index`, `donor`, `sponsor`, `verifier`, `recipient`, `new_admin`, or `Role`) when applicable.
+
+| Event | Topic 0 | Topic 1 | Topic 2 | Data |
+| --- | --- | --- | --- | --- |
+| `CampaignCreated` | `created` | `campaign_id` | — | `creator`, `beneficiary`, `verifier`, `kind`, `goal`, `deadline`, `min_donation` |
+| `Donated` | `donated` | `campaign_id` | `donor` | `amount` |
+| `EmergencyAdvanceReleased` | `em_adv` | `campaign_id` | `verifier` | `milestone_index`, `amount` |
+| `MilestoneReleased` | `released` | `campaign_id` | `index` | `amount`, `fee`, `net_transferred`, `proof_uri`, `cumulative_released`, `is_completed` |
+| `MilestoneProposed` | `proposed` | `campaign_id` | `index` | `ready_at` |
+| `MilestoneBlocked` | `blocked` | `campaign_id` | `index` | `by` |
+| `MilestoneFinalized` | `finalized` | `campaign_id` | `index` | none |
+| `MilestoneApproved` | `approved` | `campaign_id` | `milestone_index` | `verifier`, `approvals_count`, `threshold` |
+| `MilestoneRejected` | `rejected` | `campaign_id` | `index` | `reason`, `details_uri` |
+| `CampaignCancelled` | `canceled` | `campaign_id` | — | `caller`, `unreleased_amount` |
+| `CampaignCancelledWithReason` | `canceled` | `campaign_id` | — | `caller`, `reason_uri` |
+| `CampaignArchived` | `archived` | `campaign_id` | — | none |
+| `Refunded` | `refunded` | `campaign_id` | `donor` | `amount` |
+| `CancelVoted` | `cvote` | `campaign_id` | `donor` | `weight`, `total` |
+| `CancelVoteWithdrawn` | `cvote_wd` | `campaign_id` | `donor` | `weight`, `total` |
+| `StreamClaimed` | `claimed` | `campaign_id` | — | `amount` |
+| `BeneficiaryPaid` | `paid` | `campaign_id` | `recipient` | `amount` |
+| `VerifierUpdated` | `verifier` | `verifier` | — | `active` |
+| `VerifierProfileUpdated` | `vf_prof` | `verifier` | — | `profile_uri` |
+| `AdminChanged` | `adm_chng` | `old` | `new` | none |
+| `AdminProposed` | `adm_prop` | `current_admin` | `pending_admin` | none |
+| `AdminNominated` | `adm_nom` | `current_admin` | `pending_admin` | none |
+| `AdminAccepted` | `adm_acc` | `old_admin` | `new_admin` | none |
+| `SlasherChanged` | `slasher` | `old` | `new` | none |
+| `RoleGranted` | `role_grnt` | `account` | `role` | none |
+| `RoleRevoked` | `role_rvk` | `account` | `role` | none |
+| `VerifierReassigned` | `vf_reass` | `campaign_id` | — | `old_verifier`, `new_verifier` |
+| `SponsorPoolDeposited` | `sp_depos` | `campaign_id` | `sponsor` | `amount`, `ratio_bps`, `cap` |
+| `MatchingApplied` | `sp_match` | `campaign_id` | `sponsor` | `donor`, `donation_amount`, `matched_amount` |
+| `SponsorPoolReturned` | `sp_ret` | `campaign_id` | `sponsor` | `amount` |
+| `BondRequirementUpdated` | `bd_req` | — | — | `old_amount`, `new_amount` |
+| `VerifierBondPosted` | `vb_post` | `verifier` | — | `amount` |
+| `VerifierDeregistered` | `vb_dereg` | `verifier` | — | `deregistered_at` |
+| `BondWithdrawn` | `vb_withd` | `verifier` | — | `amount` |
+| `BondSlashed` | `vb_slash` | `campaign_id` | `verifier` | `slashed_amount` |
+| `BondWithdrawDelayUpdated` | `bd_dly` | — | — | `old_delay`, `new_delay` |
+| `PledgeCreated` | `pl_creat` | `campaign_id` | `donor` | `pledge_id`, `pledged_amount` |
+| `PledgeCancelled` | `pl_canc` | `campaign_id` | `donor` | `pledge_id` |
+| `PledgePulled` | `pl_pull` | `campaign_id` | `donor` | `pledge_id`, `pulled_amount` |
+| `PledgeSkipped` | `pl_skip` | `campaign_id` | `donor` | `pledge_id`, `reason` |
+| `PledgeSettlement` | `pl_settl` | `campaign_id` | `milestone_index` | `total_pledged_pulled` |
+| `TokenAllowlistUpdated` | `tok_allow` | `token` | — | `allowed` |
+| `ContractPaused` | `paused` | `admin` | — | none |
+| `ContractUnpaused` | `unpaused` | `admin` | — | none |
+| `ContractUpgraded` | `upgraded` | — | — | `new_wasm_hash` |
+| `Migrated` | `migrated` | — | — | `from`, `to` |
+| `MetadataUpdated` | `meta_upd` | `campaign_id` | — | `old_uri`, `new_uri` |
+| `CampaignExtended` | `cmp_ext` | `campaign_id` | — | `old_deadline`, `new_deadline` |
+| `PlatformFeeUpdated` | `fee_upd` | — | — | `fee_bps` |
+| `TreasuryUpdated` | `tres_upd` | `treasury` | — | none |
+| `ActionQueued` | `tl_queue` | `action_id` | — | `eta` |
+| `ActionCancelled` | `tl_cancel` | `action_id` | — | none |
+| `ActionExecuted` | `tl_exec` | `action_id` | — | none |
 
 The backend indexer reads these to build campaign pages, donor histories and impact reports without scanning contract storage. See [docs/EVENTS.md](EVENTS.md) for the complete reference of all event structs, topic structures, data payloads, and emitting functions.
 

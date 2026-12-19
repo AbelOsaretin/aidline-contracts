@@ -122,11 +122,29 @@ fn test_events_emitted() {
 
     // Donated (`donated`)
     s.client.donate(&donor, &id, &500);
-    assert_event_topic(&s, symbol_short!("donated"));
+    assert!(
+        has_topic_3(
+            &s.env,
+            &s.client.address,
+            symbol_short!("donated"),
+            id,
+            donor.clone()
+        ),
+        "Donated topic mismatch"
+    );
 
     // EmergencyAdvanceReleased (`em_adv`)
     s.client.emergency_fast_track(&id);
-    assert_event_topic(&s, symbol_short!("em_adv"));
+    assert!(
+        has_topic_3(
+            &s.env,
+            &s.client.address,
+            symbol_short!("em_adv"),
+            id,
+            s.verifier.clone()
+        ),
+        "EmergencyAdvanceReleased topic mismatch"
+    );
 
     // MilestoneApproved (`approved`), PledgeSettlement (`pl_settl`), MilestoneReleased (`released`)
     s.client.donate(&donor, &id, &500);
@@ -177,7 +195,16 @@ fn test_events_emitted() {
     assert_campaign_cancelled_event(&s.env, &s.client.address, id_admin_cancel, &s.admin, 0);
 
     s.client.refund(&donor2, &id2);
-    assert_event_topic(&s, symbol_short!("refunded"));
+    assert!(
+        has_topic_3(
+            &s.env,
+            &s.client.address,
+            symbol_short!("refunded"),
+            id2,
+            donor2.clone()
+        ),
+        "Refunded topic mismatch"
+    );
 
     s.client.archive_campaign(&id2);
     assert_event_topic(&s, symbol_short!("archived"));
@@ -516,9 +543,9 @@ fn assert_milestone_released_event(
             let topic2 = Val::try_from_val(env, &body.topics[2])
                 .ok()
                 .and_then(|v| u32::try_from_val(env, &v).ok());
-            let data = Val::try_from_val(env, &body.data).ok().and_then(|v| {
-                <(i128, i128, i128, String, i128, bool)>::try_from_val(env, &v).ok()
-            });
+            let data = Val::try_from_val(env, &body.data)
+                .ok()
+                .and_then(|v| <(i128, i128, i128, String, i128, bool)>::try_from_val(env, &v).ok());
             topic0 == Ok(symbol_short!("released"))
                 && topic1 == Some(expected.campaign_id)
                 && topic2 == Some(expected.index)
@@ -565,4 +592,155 @@ fn assert_campaign_cancelled_event(
         }),
         "expected CampaignCancelled event with unreleased_amount {expected_unreleased}"
     );
+}
+
+fn decode_scval<T: TryFromVal<Env, Val>>(env: &Env, scval: &soroban_sdk::xdr::ScVal) -> Option<T> {
+    let val = Val::try_from_val(env, scval).ok()?;
+    T::try_from_val(env, &val).ok()
+}
+
+fn has_topic_2<T1: TryFromVal<Env, Val> + PartialEq>(
+    env: &Env,
+    contract: &Address,
+    topic0: Symbol,
+    topic1: T1,
+) -> bool {
+    env.events()
+        .all()
+        .filter_by_contract(contract)
+        .events()
+        .iter()
+        .any(|ev| {
+            let soroban_sdk::xdr::ContractEventBody::V0(body) = &ev.body;
+            body.topics.len() == 2
+                && Symbol::try_from_val(env, &body.topics[0]) == Ok(topic0.clone())
+                && decode_scval::<T1>(env, &body.topics[1]).as_ref() == Some(&topic1)
+        })
+}
+
+fn has_topic_3<T1: TryFromVal<Env, Val> + PartialEq, T2: TryFromVal<Env, Val> + PartialEq>(
+    env: &Env,
+    contract: &Address,
+    topic0: Symbol,
+    topic1: T1,
+    topic2: T2,
+) -> bool {
+    env.events()
+        .all()
+        .filter_by_contract(contract)
+        .events()
+        .iter()
+        .any(|ev| {
+            let soroban_sdk::xdr::ContractEventBody::V0(body) = &ev.body;
+            body.topics.len() == 3
+                && Symbol::try_from_val(env, &body.topics[0]) == Ok(topic0.clone())
+                && decode_scval::<T1>(env, &body.topics[1]).as_ref() == Some(&topic1)
+                && decode_scval::<T2>(env, &body.topics[2]).as_ref() == Some(&topic2)
+        })
+}
+
+#[test]
+fn test_event_topic_schema_consistency() {
+    let s = Setup::new();
+    let env = &s.env;
+
+    // TreasuryUpdated: (tres_upd, treasury)
+    let treasury = Address::generate(env);
+    s.client.set_treasury(&treasury);
+    assert!(has_topic_2(
+        env,
+        &s.client.address,
+        symbol_short!("tres_upd"),
+        treasury.clone()
+    ));
+
+    // RoleGranted & RoleRevoked: (role_grnt/role_rvk, account, role)
+    let manager = Address::generate(env);
+    s.client.grant_role(&Role::VerifierManager, &manager);
+    assert!(has_topic_3(
+        env,
+        &s.client.address,
+        symbol_short!("role_grnt"),
+        manager.clone(),
+        Role::VerifierManager
+    ));
+    s.client.revoke_role(&Role::VerifierManager, &manager);
+    assert!(has_topic_3(
+        env,
+        &s.client.address,
+        symbol_short!("role_rvk"),
+        manager.clone(),
+        Role::VerifierManager
+    ));
+
+    // BondSlashed: (vb_slash, campaign_id, verifier)
+    let bonded = s.bonded_verifier(1_000, 400);
+    let campaign_id = s.campaign();
+    s.client
+        .slash_verifier(&s.admin, &bonded, &campaign_id, &100);
+    assert!(has_topic_3(
+        env,
+        &s.client.address,
+        symbol_short!("vb_slash"),
+        campaign_id,
+        bonded.clone()
+    ));
+
+    // SlasherChanged: (slasher, old, new)
+    let new_slasher = Address::generate(env);
+    s.client.set_slasher(&new_slasher);
+    assert!(has_topic_3(
+        env,
+        &s.client.address,
+        symbol_short!("slasher"),
+        s.admin.clone(),
+        new_slasher.clone()
+    ));
+
+    // AdminProposed & AdminAccepted & AdminChanged: (symbol, old, new)
+    let next_admin = Address::generate(env);
+    s.client.propose_admin(&next_admin);
+    assert!(has_topic_3(
+        env,
+        &s.client.address,
+        symbol_short!("adm_prop"),
+        s.admin.clone(),
+        next_admin.clone()
+    ));
+
+    s.client.accept_admin();
+    assert!(has_topic_3(
+        env,
+        &s.client.address,
+        symbol_short!("adm_acc"),
+        s.admin.clone(),
+        next_admin.clone()
+    ));
+    assert!(has_topic_3(
+        env,
+        &s.client.address,
+        symbol_short!("adm_chng"),
+        s.admin.clone(),
+        next_admin.clone()
+    ));
+
+    // AdminNominated & set_admin: (symbol, old, new)
+    let third_admin = Address::generate(env);
+    s.client.nominate_admin(&third_admin);
+    assert!(has_topic_3(
+        env,
+        &s.client.address,
+        symbol_short!("adm_nom"),
+        next_admin.clone(),
+        third_admin.clone()
+    ));
+
+    s.client.set_admin(&third_admin);
+    assert!(has_topic_3(
+        env,
+        &s.client.address,
+        symbol_short!("adm_chng"),
+        next_admin,
+        third_admin
+    ));
 }

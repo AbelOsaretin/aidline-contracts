@@ -1,5 +1,13 @@
 #![allow(deprecated)]
 
+//! Contract events emitted for off-chain indexers.
+//!
+//! All entity-scoped events follow a uniform topic hierarchy:
+//! - Topic 0: Action verb (`Symbol`)
+//! - Topic 1: Primary entity (`campaign_id`, `action_id`, or primary actor/entity `Address`)
+//! - Topic 2: Secondary key when applicable (`milestone_index`, `donor`, `sponsor`, `verifier`,
+//!   `recipient`, `new_admin`, or `Role`)
+
 use soroban_sdk::{Address, BytesN, Env, String, symbol_short};
 
 use crate::types::{CampaignKind, Role};
@@ -170,8 +178,12 @@ pub struct AdminChanged {
 impl AdminChanged {
     pub fn publish(&self, env: &Env) {
         env.events().publish(
-            (symbol_short!("adm_chng"), self.old.clone()),
-            self.new.clone(),
+            (
+                symbol_short!("adm_chng"),
+                self.old.clone(),
+                self.new.clone(),
+            ),
+            (),
         );
     }
 }
@@ -185,8 +197,12 @@ pub struct AdminProposed {
 impl AdminProposed {
     pub fn publish(&self, env: &Env) {
         env.events().publish(
-            (symbol_short!("adm_prop"), self.current_admin.clone()),
-            self.pending_admin.clone(),
+            (
+                symbol_short!("adm_prop"),
+                self.current_admin.clone(),
+                self.pending_admin.clone(),
+            ),
+            (),
         );
     }
 }
@@ -200,8 +216,12 @@ pub struct AdminNominated {
 impl AdminNominated {
     pub fn publish(&self, env: &Env) {
         env.events().publish(
-            (symbol_short!("adm_nom"), self.current_admin.clone()),
-            self.pending_admin.clone(),
+            (
+                symbol_short!("adm_nom"),
+                self.current_admin.clone(),
+                self.pending_admin.clone(),
+            ),
+            (),
         );
     }
 }
@@ -215,8 +235,12 @@ pub struct AdminAccepted {
 impl AdminAccepted {
     pub fn publish(&self, env: &Env) {
         env.events().publish(
-            (symbol_short!("adm_acc"), self.old_admin.clone()),
-            self.new_admin.clone(),
+            (
+                symbol_short!("adm_acc"),
+                self.old_admin.clone(),
+                self.new_admin.clone(),
+            ),
+            (),
         );
     }
 }
@@ -376,8 +400,8 @@ impl BondSlashed {
         env.events().publish(
             (
                 symbol_short!("vb_slash"),
-                self.verifier.clone(),
                 self.campaign_id,
+                self.verifier.clone(),
             ),
             self.slashed_amount,
         );
@@ -643,8 +667,8 @@ pub struct SlasherChanged {
 impl SlasherChanged {
     pub fn publish(&self, env: &Env) {
         env.events().publish(
-            (symbol_short!("slasher"),),
-            (self.old.clone(), self.new.clone()),
+            (symbol_short!("slasher"), self.old.clone(), self.new.clone()),
+            (),
         );
     }
 }
@@ -835,7 +859,7 @@ pub struct TreasuryUpdated {
 impl TreasuryUpdated {
     pub fn publish(&self, env: &Env) {
         env.events()
-            .publish((symbol_short!("tres_upd"),), self.treasury.clone());
+            .publish((symbol_short!("tres_upd"), self.treasury.clone()), ());
     }
 }
 
@@ -849,8 +873,8 @@ pub struct RoleGranted {
 impl RoleGranted {
     pub fn publish(&self, env: &Env) {
         env.events().publish(
-            (symbol_short!("role_grnt"), self.role),
-            self.account.clone(),
+            (symbol_short!("role_grnt"), self.account.clone(), self.role),
+            (),
         );
     }
 }
@@ -862,8 +886,10 @@ pub struct RoleRevoked {
 
 impl RoleRevoked {
     pub fn publish(&self, env: &Env) {
-        env.events()
-            .publish((symbol_short!("role_rvk"), self.role), self.account.clone());
+        env.events().publish(
+            (symbol_short!("role_rvk"), self.account.clone(), self.role),
+            (),
+        );
     }
 }
 
