@@ -2018,8 +2018,12 @@ impl Aidline {
         let campaign = storage::campaign(&env, campaign_id)?;
         Self::ensure_open(&env, &campaign)?;
 
-        // Verify the donor has granted sufficient allowance.
-        // We do not transfer tokens here, they are pulled at milestone approval.
+        // Verify the donor has granted a non-expired, sufficient allowance.
+        // Note: SEP-41 `allowance(from, spender)` returns `0` once
+        // `live_until_ledger < current_ledger`, so expired allowances are
+        // rejected here. SEP-41 does not expose `live_until_ledger` on-chain,
+        // so callers must configure expiration past the campaign deadline
+        // (documented in `docs/ARCHITECTURE.md`).
         let tok = token::Client::new(&env, &campaign.token);
         let allowance = tok.allowance(&donor, &env.current_contract_address());
         if allowance < pledged_amount {

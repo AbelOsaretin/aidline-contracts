@@ -36,6 +36,30 @@ fn pledge_needs_enough_allowance() {
 }
 
 #[test]
+fn pledge_rejects_expired_allowance_and_accepts_future_allowance() {
+    let s = Setup::new();
+    let id = s.campaign();
+    let donor = s.donor(1_000);
+
+    // Approve an allowance that expires shortly, then advance past its expiration ledger.
+    let short_expiry = s.env.ledger().sequence() + 5;
+    s.token
+        .approve(&donor, &s.client.address, &300, &short_expiry);
+    s.env.ledger().set_sequence_number(short_expiry + 1);
+    assert_eq!(
+        s.client.try_create_pledge(&donor, &id, &300),
+        Err(Ok(Error::InvalidPledge))
+    );
+
+    // Re-approve with a future expiration ledger covering the campaign deadline (30 days at ~5s/ledger).
+    let future_expiry = s.env.ledger().sequence() + 30 * 17_280 + 1_000;
+    s.token
+        .approve(&donor, &s.client.address, &300, &future_expiry);
+    let pledge_id = s.client.create_pledge(&donor, &id, &300);
+    assert_eq!(s.client.get_pledge(&pledge_id).unwrap().pledged_amount, 300);
+}
+
+#[test]
 fn pledge_needs_an_open_campaign() {
     let s = Setup::new();
     let donor = s.donor(1_000);
