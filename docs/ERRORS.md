@@ -30,7 +30,7 @@ Integrators and client applications encountering numeric error codes (e.g. `#12`
 | **20** | `BondNotWithdrawable` | `withdraw_bond`, `slash_bond` | The bond is not in a withdrawable state. Verifiers must first call `deregister_verifier` to enter `PendingWithdrawal`. Slashed or already withdrawn bonds cannot be withdrawn or slashed. |
 | **21** | `WithdrawDelayNotMet` | `withdraw_bond` | Wait until the required withdrawal delay (`bond_withdraw_delay()`) has passed since deregistration before withdrawing. |
 | **22** | `SlashExceedsBond` | `slash_bond` | Reduce `slash_amount` to be less than or equal to the verifier's remaining bond balance. |
-| **23** | `InvalidPledge` | `create_pledge` | Provide a positive `pledged_amount` and ensure the donor has granted sufficient token allowance to the contract before calling `create_pledge`. |
+| **23** | `InvalidPledge` | `create_pledge` | Provide a positive `pledged_amount` that does not exceed the campaign goal, and ensure the donor has granted a non-expired token allowance of at least `pledged_amount` to the contract before calling `create_pledge`. |
 | **24** | `NotEmergencyCampaign` | `emergency_fast_track` | Fast-track advances are only permitted on campaigns created with `CampaignKind::Emergency`. Standard campaigns must use regular milestone approvals. |
 | **25** | `AdvanceAlreadyTaken` | `emergency_fast_track` | An emergency advance has already been released for this campaign. The advance can only be used once per emergency campaign. |
 | **26** | `AdvanceExceedsEscrow` | `emergency_fast_track` | The requested advance exceeds available unreleased escrow. Wait until donations have entered escrow before calling `emergency_fast_track`. |

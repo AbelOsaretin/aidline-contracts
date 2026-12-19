@@ -60,6 +60,26 @@ fn pledge_rejects_expired_allowance_and_accepts_future_allowance() {
 }
 
 #[test]
+fn pledge_rejects_amount_exceeding_campaign_goal_and_accepts_goal() {
+    let s = Setup::new();
+    let id = s.campaign(); // Goal 1_000
+    let donor = s.donor(2_000);
+    let expiry = s.env.ledger().sequence() + 1_000;
+    s.token.approve(&donor, &s.client.address, &1_001, &expiry);
+
+    assert_eq!(
+        s.client.try_create_pledge(&donor, &id, &1_001),
+        Err(Ok(Error::InvalidPledge))
+    );
+
+    let pledge_id = s.client.create_pledge(&donor, &id, &1_000);
+    assert_eq!(
+        s.client.get_pledge(&pledge_id).unwrap().pledged_amount,
+        1_000
+    );
+}
+
+#[test]
 fn pledge_needs_an_open_campaign() {
     let s = Setup::new();
     let donor = s.donor(1_000);
@@ -333,12 +353,12 @@ fn pledge_pull_overflow_skips_pledge_safely() {
         &milestones,
     );
 
-    let donor_overflow = s.donor(i128::MAX / 2);
+    let donor_overflow = s.donor(milestone_val);
     let donor_normal = s.donor(1_000);
     let donor_direct = s.donor(milestone_val);
     let expiry = s.env.ledger().sequence() + 1_000;
 
-    let pledge_large = i128::MAX / 2;
+    let pledge_large = milestone_val;
     s.token
         .approve(&donor_overflow, &s.client.address, &pledge_large, &expiry);
     s.token

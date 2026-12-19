@@ -1993,12 +1993,13 @@ impl Aidline {
     /// before calling this. The pledge is recorded persistently and funds are
     /// pulled proportionally when milestones are approved.
     ///
-    /// `pledged_amount` must be > 0. The campaign must be active and not
-    /// expired. Emits [`PledgeCreated`] and returns the pledge ID.
+    /// `pledged_amount` must be > 0 and <= `campaign.goal`. The campaign must be
+    /// active and not expired. Emits [`PledgeCreated`] and returns the pledge ID.
     ///
     /// # Errors
-    /// - [`Error::InvalidPledge`]: `pledged_amount` is zero or negative, or
-    ///   the donor's current token allowance is below `pledged_amount`.
+    /// - [`Error::InvalidPledge`]: `pledged_amount` is zero or negative,
+    ///   exceeds `campaign.goal`, or the donor's current token allowance is
+    ///   below `pledged_amount`.
     /// - [`Error::CampaignNotFound`]: no campaign with `campaign_id` exists.
     /// - [`Error::CampaignNotActive`] / [`Error::CampaignExpired`] / [`Error::MilestoneOverdue`]: campaign
     ///   is not open.
@@ -2017,6 +2018,10 @@ impl Aidline {
 
         let campaign = storage::campaign(&env, campaign_id)?;
         Self::ensure_open(&env, &campaign)?;
+
+        if pledged_amount > campaign.goal {
+            return Err(Error::InvalidPledge);
+        }
 
         // Verify the donor has granted a non-expired, sufficient allowance.
         // Note: SEP-41 `allowance(from, spender)` returns `0` once
