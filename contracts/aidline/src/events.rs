@@ -47,11 +47,16 @@ impl Donated {
     }
 }
 
+/// Emitted when a milestone reaches its required verification threshold and
+/// funds are released. When an emergency advance was previously drawn (or a
+/// milestone payout is streamed), `net_transferred` reflects the actual
+/// immediate token movement out of escrow (`0` when `emergency_advance == amount`).
 pub struct MilestoneReleased {
     pub campaign_id: u64,
     pub index: u32,
     pub amount: i128,
     pub fee: i128,
+    pub net_transferred: i128,
     pub proof_uri: String,
 }
 
@@ -59,7 +64,12 @@ impl MilestoneReleased {
     pub fn publish(&self, env: &Env) {
         env.events().publish(
             (symbol_short!("released"), self.campaign_id, self.index),
-            (self.amount, self.fee, self.proof_uri.clone()),
+            (
+                self.amount,
+                self.fee,
+                self.net_transferred,
+                self.proof_uri.clone(),
+            ),
         );
     }
 }

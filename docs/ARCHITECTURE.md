@@ -170,7 +170,7 @@ Sponsors are also included in the refund pool (their `Contribution` entry tracks
 | `campaign_created` | `campaign_id` | `creator`, `kind`, `goal`, `deadline`, `min_donation` |
 | `donated` | `campaign_id`, `donor` | `amount` |
 | `emergency_advance_released` | `campaign_id`, `verifier` | `milestone_index`, `amount` |
-| `milestone_released` | `campaign_id` | `index`, `amount`, `fee`, `proof_uri` |
+| `milestone_released` | `campaign_id` | `index`, `amount`, `fee`, `net_transferred`, `proof_uri` |
 | `campaign_cancelled` | `campaign_id` | none |
 | `refunded` | `campaign_id`, `donor` | `amount` |
 | `verifier_updated` | `verifier` | `active` |

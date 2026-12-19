@@ -12,7 +12,7 @@ The backend indexer and off-chain analytics listen to these events to reconstruc
 |---|---|---|---|---|
 | `CampaignCreated` | `created` | `(symbol, campaign_id)` | `(creator, kind, goal, deadline, min_donation)` | `create_campaign`, `create_campaign_with_due_dates`, `create_multisig_campaign`, `create_campaign_min_donation` |
 | `Donated` | `donated` | `(symbol, campaign_id, donor)` | `amount` | `donate` |
-| `MilestoneReleased` | `released` | `(symbol, campaign_id, index)` | `(amount, fee, proof_uri)` | `approve_milestone`, `approve_milestone_multisig` |
+| `MilestoneReleased` | `released` | `(symbol, campaign_id, index)` | `(amount, fee, net_transferred, proof_uri)` | `approve_milestone`, `approve_milestone_multisig` |
 | `MilestoneRejected` | `rejected` | `(symbol, campaign_id, index)` | `(reason, details_uri)` | `reject_milestone` |
 | `CampaignCancelled` | `canceled` | `(symbol, campaign_id)` | `()` (empty) | `cancel_campaign` |
 | `Refunded` | `refunded` | `(symbol, campaign_id, donor)` | `amount` | `refund` |
@@ -71,15 +71,16 @@ Emitted when a donor deposits tokens into campaign escrow.
 - **Emitted by**: `donate`
 
 ### 3. `MilestoneReleased`
-Emitted when a milestone reaches its required verification threshold and funds are transferred to the beneficiary and treasury.
+Emitted when a milestone reaches its required verification threshold and funds are transferred to the beneficiary and treasury. When an emergency advance was previously drawn (or a milestone payout is streamed), `net_transferred` reflects the actual immediate token movement out of escrow (`0` when `emergency_advance == amount`).
 - **Fields in code**:
   1. `campaign_id: u64`
   2. `index: u32`
   3. `amount: i128`
   4. `fee: i128`
-  5. `proof_uri: String`
+  5. `net_transferred: i128`
+  6. `proof_uri: String`
 - **Topics**: `(symbol_short!("released"), campaign_id: u64, index: u32)`
-- **Data**: `(amount: i128, fee: i128, proof_uri: String)`
+- **Data**: `(amount: i128, fee: i128, net_transferred: i128, proof_uri: String)`
 - **Emitted by**: `approve_milestone`, `approve_milestone_multisig`
 
 ### 4. `MilestoneRejected`
