@@ -126,7 +126,8 @@ The admin can configure an optional platform fee and treasury address to sustain
 | Key | Storage type | Value |
 | --- | --- | --- |
 | `Admin` | instance | `Address` |
-| `Token` | instance | `Address` of the Stellar Asset Contract used for all campaigns |
+| `Token` | instance | `Address` of the governance Stellar Asset Contract used for verifier bonds (also allowlisted by default) |
+| `AllowedToken(Address)` | persistent | `bool`, true when the token SAC is allowlisted for campaign creation |
 | `CampaignCount` | instance | `u64`, also the next campaign id |
 | `Verifier(Address)` | persistent | `true` when registered, removed when unregistered |
 | `Campaign(u64)` | persistent | `Campaign` struct |
