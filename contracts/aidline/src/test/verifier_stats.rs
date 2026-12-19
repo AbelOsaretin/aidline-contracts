@@ -79,3 +79,80 @@ fn slashes_add_up_in_total_slashed() {
     assert_eq!(s.client.verifier_stats(&v).total_slashed, 200);
     assert_eq!(s.client.verifier_stats(&s.verifier).total_slashed, 0);
 }
+
+#[test]
+fn verifier_campaign_count_tracks_creation_and_completion() {
+    let s = Setup::new();
+    assert_eq!(s.client.get_verifier_campaign_count(&s.verifier), 0);
+
+    let id = s.campaign();
+    assert_eq!(s.client.get_verifier_campaign_count(&s.verifier), 1);
+
+    let donor = s.donor(1_000);
+    s.client.donate(&donor, &id, &1_000);
+    s.client.approve_milestone(&id, &s.proof());
+    s.client.approve_milestone(&id, &s.proof());
+    assert_eq!(s.client.get_verifier_campaign_count(&s.verifier), 1);
+
+    s.client.approve_milestone(&id, &s.proof());
+    assert_eq!(s.client.get_verifier_campaign_count(&s.verifier), 0);
+}
+
+#[test]
+fn verifier_campaign_count_tracks_multiple_campaigns_cancel_and_reassignment() {
+    let s = Setup::new();
+    let first = s.campaign();
+    let second = s.campaign();
+    assert_eq!(s.client.get_verifier_campaign_count(&s.verifier), 2);
+
+    s.client.cancel_campaign(&s.creator, &first);
+    assert_eq!(s.client.get_verifier_campaign_count(&s.verifier), 1);
+
+    let new_verifier = Address::generate(&s.env);
+    s.client.add_verifier(&s.admin, &new_verifier);
+    assert_eq!(s.client.get_verifier_campaign_count(&new_verifier), 0);
+
+    s.client.reassign_verifier(&second, &new_verifier);
+    assert_eq!(s.client.get_verifier_campaign_count(&s.verifier), 0);
+    assert_eq!(s.client.get_verifier_campaign_count(&new_verifier), 1);
+
+    s.client.cancel_campaign(&s.creator, &second);
+    assert_eq!(s.client.get_verifier_campaign_count(&new_verifier), 0);
+}
+
+#[test]
+fn verifier_campaign_count_tracks_multisig_campaigns() {
+    let s = Setup::new();
+    let v2 = Address::generate(&s.env);
+    s.client.add_verifier(&s.admin, &v2);
+
+    let verifiers = vec![&s.env, s.verifier.clone(), v2.clone()];
+    let milestones = vec![&s.env, 500];
+    let deadline = s.env.ledger().timestamp() + 30 * DAY;
+
+    let id = s.client.create_multisig_campaign(
+        &s.creator,
+        &s.beneficiary,
+        &verifiers,
+        &2,
+        &s.token.address,
+        &CampaignKind::Climate,
+        &String::from_str(&s.env, "ipfs://multisig-count"),
+        &deadline,
+        &milestones,
+    );
+
+    assert_eq!(s.client.get_verifier_campaign_count(&s.verifier), 1);
+    assert_eq!(s.client.get_verifier_campaign_count(&v2), 1);
+
+    let donor = s.donor(500);
+    s.client.donate(&donor, &id, &500);
+    s.client
+        .approve_milestone_multisig(&id, &s.verifier, &s.proof());
+    assert_eq!(s.client.get_verifier_campaign_count(&s.verifier), 1);
+    assert_eq!(s.client.get_verifier_campaign_count(&v2), 1);
+
+    s.client.approve_milestone_multisig(&id, &v2, &s.proof());
+    assert_eq!(s.client.get_verifier_campaign_count(&s.verifier), 0);
+    assert_eq!(s.client.get_verifier_campaign_count(&v2), 0);
+}

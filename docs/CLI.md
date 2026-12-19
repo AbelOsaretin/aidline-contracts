@@ -64,6 +64,7 @@ stellar keys generate sponsor1 --network testnet --fund
   - [contribution_of](#contribution_of)
   - [is_refundable](#is_refundable)
   - [is_verifier](#is_verifier)
+  - [get_verifier_campaign_count](#get_verifier_campaign_count)
   - [admin](#admin)
   - [token](#token)
   - [get_verifier_bond](#get_verifier_bond)
@@ -488,6 +489,19 @@ stellar contract invoke \
   --network testnet \
   -- is_verifier \
   --who $(stellar keys address verifier1)
+```
+
+### `get_verifier_campaign_count`
+
+Returns the number of active campaigns currently assigned to a verifier.
+
+```sh
+stellar contract invoke \
+  --id $AIDLINE_CONTRACT_ID \
+  --source deployer \
+  --network testnet \
+  -- get_verifier_campaign_count \
+  --verifier $(stellar keys address verifier1)
 ```
 
 ### `admin`

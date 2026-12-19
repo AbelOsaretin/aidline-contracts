@@ -64,7 +64,7 @@ See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for storage layout, events, and
 | `approve_milestone(campaign_id, proof_uri)` | campaign verifier | Releases the next milestone |
 | `cancel_campaign(caller, campaign_id)` | creator or admin | Stops the campaign and opens refunds |
 | `refund(donor, campaign_id)` | donor | Claims a pro rata refund after cancel or expiry |
-| `get_campaign`, `campaign_count`, `contribution_of`, `is_verifier`, `admin`, `token` | anyone | Read only views |
+| `get_campaign`, `campaign_count`, `contribution_of`, `is_verifier`, `get_verifier_campaign_count`, `admin`, `token` | anyone | Read only views |
 | `version` | anyone | Read-only semantic version string (`MAJOR.MINOR.PATCH`, e.g. `"0.1.0"`) from `Cargo.toml` for runtime introspection |
 
 Error codes are documented in the [Error Code Reference](docs/ERRORS.md) and defined in [`errors.rs`](contracts/aidline/src/errors.rs).

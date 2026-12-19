@@ -3256,6 +3256,15 @@ impl Aidline {
         storage::verifier_stats(&env, &verifier)
     }
 
+    /// Returns the number of active (non-completed, non-cancelled) campaigns
+    /// currently assigned to `verifier`.
+    ///
+    /// Reads a single persistent counter entry in constant time with minimal
+    /// metering, returning `0` when `verifier` has no active campaigns.
+    pub fn get_verifier_campaign_count(env: Env, verifier: Address) -> u32 {
+        storage::active_campaigns(&env, &verifier)
+    }
+
     /// Returns the [`Campaign`] for `campaign_id`.
     ///
     /// # Errors
