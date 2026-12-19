@@ -31,14 +31,14 @@ pub use types::{
 
 use events::{
     ActionCancelled, ActionExecuted, ActionQueued, AdminAccepted, AdminChanged, AdminNominated,
-    AdminProposed, BeneficiaryPaid, BondRequirementUpdated, BondSlashed, BondWithdrawn,
-    CampaignArchived, CampaignCancelled, CampaignCancelledWithReason, CampaignCreated,
-    CampaignExtended, CancelVoteWithdrawn, CancelVoted, ContractPaused, ContractUnpaused,
-    ContractUpgraded, Donated, EmergencyAdvanceReleased, MatchingApplied, MetadataUpdated,
-    Migrated, MilestoneApproved, MilestoneBlocked, MilestoneFinalized, MilestoneProposed,
-    MilestoneRejected, MilestoneReleased, PlatformFeeUpdated, PledgeCancelled, PledgeCreated,
-    PledgePulled, PledgeSettlement, PledgeSkipped, Refunded, RoleGranted, RoleRevoked,
-    SlasherChanged, SponsorPoolDeposited, SponsorPoolReturned, StreamClaimed,
+    AdminProposed, BeneficiaryPaid, BondRequirementUpdated, BondSlashed, BondWithdrawDelayUpdated,
+    BondWithdrawn, CampaignArchived, CampaignCancelled, CampaignCancelledWithReason,
+    CampaignCreated, CampaignExtended, CancelVoteWithdrawn, CancelVoted, ContractPaused,
+    ContractUnpaused, ContractUpgraded, Donated, EmergencyAdvanceReleased, MatchingApplied,
+    MetadataUpdated, Migrated, MilestoneApproved, MilestoneBlocked, MilestoneFinalized,
+    MilestoneProposed, MilestoneRejected, MilestoneReleased, PlatformFeeUpdated, PledgeCancelled,
+    PledgeCreated, PledgePulled, PledgeSettlement, PledgeSkipped, Refunded, RoleGranted,
+    RoleRevoked, SlasherChanged, SponsorPoolDeposited, SponsorPoolReturned, StreamClaimed,
     TokenAllowlistUpdated, TreasuryUpdated, VerifierBondPosted, VerifierDeregistered,
     VerifierProfileUpdated, VerifierReassigned, VerifierUpdated,
 };
@@ -567,16 +567,8 @@ impl Aidline {
     /// before they can withdraw their bond.
     ///
     /// Only the admin may call this. A non-zero delay gives the admin time to
-    /// slash a fraudulent verifier before they can withdraw funds.
-    ///
-    /// # Errors
-    /// - [`Error::Unauthorized`]: caller is not the admin.
-    /// Sets the delay (in seconds) a verifier must wait after deregistering
-    /// before they can withdraw their bond.
-    ///
-    /// Only the admin may call this. A non-zero delay gives the admin time to
     /// slash a fraudulent verifier before they can withdraw funds. Capped at
-    /// [`MAX_BOND_WITHDRAW_DELAY`] (90 days).
+    /// [`MAX_BOND_WITHDRAW_DELAY`] (90 days). Emits [`BondWithdrawDelayUpdated`].
     ///
     /// # Errors
     /// - [`Error::Unauthorized`]: caller is not the admin.
@@ -584,10 +576,20 @@ impl Aidline {
     pub fn set_bond_withdraw_delay(env: Env, delay: u64) -> Result<(), Error> {
         storage::admin(&env).require_auth();
         storage::bump_instance(&env);
+        Self::set_bond_withdraw_delay_impl(&env, delay)
+    }
+
+    fn set_bond_withdraw_delay_impl(env: &Env, delay: u64) -> Result<(), Error> {
         if delay > MAX_BOND_WITHDRAW_DELAY {
             return Err(Error::InvalidAmount);
         }
-        storage::set_bond_withdraw_delay(&env, delay);
+        let old_delay = storage::bond_withdraw_delay(env);
+        storage::set_bond_withdraw_delay(env, delay);
+        BondWithdrawDelayUpdated {
+            old_delay,
+            new_delay: delay,
+        }
+        .publish(env);
         Ok(())
     }
 
@@ -3123,10 +3125,7 @@ impl Aidline {
                 Self::set_bond_requirement_impl(&env, amount)?
             }
             TimelockedAction::SetBondWithdrawDelay(delay) => {
-                if delay > MAX_BOND_WITHDRAW_DELAY {
-                    return Err(Error::InvalidAmount);
-                }
-                storage::set_bond_withdraw_delay(&env, delay);
+                Self::set_bond_withdraw_delay_impl(&env, delay)?;
             }
         }
 

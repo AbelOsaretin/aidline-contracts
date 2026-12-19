@@ -218,6 +218,7 @@ Sponsors are also included in the refund pool (their `Contribution` entry tracks
 | `tl_cancel` | `action_id` | none |
 | `tl_exec` | `action_id` | none |
 | `archived` | `campaign_id` | none |
+| `bd_dly` | none | `old_delay`, `new_delay` |
 
 The backend indexer reads these to build campaign pages, donor histories and impact reports without scanning contract storage. See [docs/EVENTS.md](EVENTS.md) for the complete reference of all event structs, topic structures, data payloads, and emitting functions.
 

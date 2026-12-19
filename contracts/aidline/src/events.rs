@@ -384,6 +384,19 @@ impl BondSlashed {
     }
 }
 
+/// Emitted when the admin updates the verifier bond withdrawal delay.
+pub struct BondWithdrawDelayUpdated {
+    pub old_delay: u64,
+    pub new_delay: u64,
+}
+
+impl BondWithdrawDelayUpdated {
+    pub fn publish(&self, env: &Env) {
+        env.events()
+            .publish((symbol_short!("bd_dly"),), (self.old_delay, self.new_delay));
+    }
+}
+
 // ─── Issue #30: Pledges ───────────────────────────────────────────────────────
 
 pub struct PledgeCreated {

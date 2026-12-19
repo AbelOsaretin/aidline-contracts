@@ -27,6 +27,7 @@ The backend indexer and off-chain analytics listen to these events to reconstruc
 | `VerifierDeregistered` | `vb_dereg` | `(symbol, verifier)` | `deregistered_at` | `deregister_verifier` |
 | `BondWithdrawn` | `vb_withd` | `(symbol, verifier)` | `amount` | `withdraw_bond` |
 | `BondSlashed` | `vb_slash` | `(symbol, verifier, campaign_id)` | `slashed_amount` | `slash_bond` |
+| `BondWithdrawDelayUpdated` | `bd_dly` | `(symbol,)` | `(old_delay, new_delay)` | `set_bond_withdraw_delay`, `execute_action` |
 | `PledgeCreated` | `pl_creat` | `(symbol, campaign_id, donor)` | `(pledge_id, pledged_amount)` | `create_pledge` |
 | `PledgePulled` | `pl_pull` | `(symbol, campaign_id, donor)` | `(pledge_id, pulled_amount)` | `approve_milestone`, `approve_milestone_multisig` |
 | `PledgeSkipped` | `pl_skip` | `(symbol, campaign_id, donor)` | `(pledge_id, reason)` | `approve_milestone`, `approve_milestone_multisig` |
@@ -217,6 +218,15 @@ Emitted when the admin slashes a fraudulent verifier's bond and deposits the sla
 - **Topics**: `(symbol_short!("vb_slash"), verifier: Address, campaign_id: u64)`
 - **Data**: `slashed_amount: i128`
 - **Emitted by**: `slash_bond`
+
+### 16a. `BondWithdrawDelayUpdated`
+Emitted when the admin updates the verifier bond withdrawal delay.
+- **Fields in code**:
+  1. `old_delay: u64`
+  2. `new_delay: u64`
+- **Topics**: `(symbol_short!("bd_dly"),)`
+- **Data**: `(old_delay: u64, new_delay: u64)`
+- **Emitted by**: `set_bond_withdraw_delay`, `execute_action`
 
 ### 17. `PledgeCreated`
 Emitted when a donor registers an allowance-backed pledge for a campaign.
