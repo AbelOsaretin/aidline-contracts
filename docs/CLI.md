@@ -63,6 +63,7 @@ stellar keys generate sponsor1 --network testnet --fund
   - [campaign_count](#campaign_count)
   - [contribution_of](#contribution_of)
   - [is_refundable](#is_refundable)
+  - [is_milestone_overdue](#is_milestone_overdue)
   - [is_verifier](#is_verifier)
   - [get_verifier_campaign_count](#get_verifier_campaign_count)
   - [admin](#admin)
@@ -475,6 +476,19 @@ stellar contract invoke \
   --source deployer \
   --network testnet \
   -- is_refundable \
+  --campaign_id 0
+```
+
+### `is_milestone_overdue`
+
+Checks whether the campaign's next unapproved milestone has passed its due date while the campaign is still active.
+
+```sh
+stellar contract invoke \
+  --id $AIDLINE_CONTRACT_ID \
+  --source deployer \
+  --network testnet \
+  -- is_milestone_overdue \
   --campaign_id 0
 ```
 

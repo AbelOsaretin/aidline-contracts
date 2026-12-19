@@ -3415,6 +3415,19 @@ impl Aidline {
             .and_then(|dates| dates.get(index))
     }
 
+    /// Returns `true` if `campaign_id`'s next unapproved milestone has passed
+    /// its due date while the campaign is still active.
+    ///
+    /// Returns `false` when the campaign is on schedule, has no per-milestone
+    /// due dates, or is no longer active (`Completed` or `Cancelled`).
+    ///
+    /// # Errors
+    /// - [`Error::CampaignNotFound`]: no campaign with `campaign_id` exists.
+    pub fn is_milestone_overdue(env: Env, campaign_id: u64) -> Result<bool, Error> {
+        let campaign = storage::campaign(&env, campaign_id)?;
+        Ok(Self::is_overdue(&env, &campaign))
+    }
+
     /// Returns the total amount `donor` has contributed to `campaign_id`.
     pub fn contribution_of(env: Env, campaign_id: u64, donor: Address) -> i128 {
         storage::contribution(&env, campaign_id, &donor)
