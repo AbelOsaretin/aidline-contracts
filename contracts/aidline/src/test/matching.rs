@@ -243,3 +243,40 @@ fn unmatched_pool_balance_returns_to_the_sponsor_after_the_deadline() {
         Err(Ok(Error::SponsorPoolNotFound))
     );
 }
+
+#[test]
+fn return_sponsor_pool_with_zero_remaining_skips_token_transfer() {
+    let s = Setup::new();
+    let id = s.client.create_campaign(
+        &s.creator,
+        &s.beneficiary,
+        &s.verifier,
+        &s.token.address,
+        &CampaignKind::Climate,
+        &String::from_str(&s.env, "ipfs://zero-pool-return"),
+        &(s.env.ledger().timestamp() + 30 * DAY),
+        &vec![&s.env, 2_000_000],
+    );
+    let sponsor = s.donor(1_000_000);
+    let donor = s.donor(1_000_000);
+
+    s.client
+        .deposit_sponsor_pool(&sponsor, &id, &10_000, &1_000_000, &1_000_000);
+    s.client.donate(&donor, &id, &1_000_000);
+    assert_eq!(
+        s.client.apply_matching(&sponsor, &id, &donor, &1_000_000),
+        1_000_000
+    );
+
+    s.pass_deadline();
+    let returned = s.client.return_sponsor_pool(&sponsor, &id);
+    assert_eq!(returned, 0);
+    assert_eq!(s.token.balance(&sponsor), 0);
+
+    let events = s.env.events().all();
+    assert_eq!(
+        events.events().len(),
+        1,
+        "only SponsorPoolReturned event should be emitted without a token transfer"
+    );
+}

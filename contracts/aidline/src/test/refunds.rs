@@ -257,3 +257,38 @@ fn refund_for_and_rollover_remove_source_contribution_storage_keys() {
     assert!(!has_b_src);
     assert!(has_b_dst);
 }
+
+#[test]
+fn zero_rounding_refund_skips_token_transfer_and_returns_zero() {
+    let s = Setup::new();
+    let id = s.client.create_campaign(
+        &s.creator,
+        &s.beneficiary,
+        &s.verifier,
+        &s.token.address,
+        &CampaignKind::Emergency,
+        &String::from_str(&s.env, "ipfs://zero-refund"),
+        &(s.env.ledger().timestamp() + 30 * DAY),
+        &vec![&s.env, 990, 10],
+    );
+    let donor_big = s.donor(990);
+    let donor_tiny = s.donor(MIN_DONATION_AMOUNT);
+
+    s.client.donate(&donor_big, &id, &990);
+    s.client.donate(&donor_tiny, &id, &MIN_DONATION_AMOUNT);
+    s.client.approve_milestone(&id, &s.proof());
+    s.client.cancel_campaign(&s.creator, &id);
+
+    // Pro-rata refund: 10 * (1000 - 990) / 1000 = 0.
+    let refunded = s.client.refund(&donor_tiny, &id);
+    assert_eq!(refunded, 0);
+    assert_eq!(s.token.balance(&donor_tiny), 0);
+    assert_eq!(s.token.balance(&s.client.address), 10);
+
+    let events = s.env.events().all();
+    assert_eq!(
+        events.events().len(),
+        1,
+        "only Refunded event should be emitted without a token transfer"
+    );
+}

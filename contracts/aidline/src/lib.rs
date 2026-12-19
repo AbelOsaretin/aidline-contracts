@@ -622,10 +622,12 @@ impl Aidline {
             }
         }
 
-        token::Client::new(&env, &storage::token(&env)).transfer(
+        Self::transfer_if_positive(
+            &env,
+            &storage::token(&env),
             &verifier,
-            env.current_contract_address(),
-            &bond_amount,
+            &env.current_contract_address(),
+            bond_amount,
         );
 
         let bond = VerifierBond {
@@ -735,10 +737,12 @@ impl Aidline {
         bond.status = BondStatus::Withdrawn;
         storage::save_verifier_bond(&env, &bond);
 
-        token::Client::new(&env, &storage::token(&env)).transfer(
+        Self::transfer_if_positive(
+            &env,
+            &storage::token(&env),
             &env.current_contract_address(),
             &verifier,
-            &withdrawable,
+            withdrawable,
         );
 
         BondWithdrawn {
@@ -1704,10 +1708,12 @@ impl Aidline {
 
         let accepted = amount.min(remaining);
 
-        token::Client::new(&env, &campaign.token).transfer(
+        Self::transfer_if_positive(
+            &env,
+            &campaign.token,
             &donor,
-            env.current_contract_address(),
-            &accepted,
+            &env.current_contract_address(),
+            accepted,
         );
 
         campaign.raised = campaign
@@ -1783,10 +1789,12 @@ impl Aidline {
             return Err(Error::SponsorPoolExists);
         }
 
-        token::Client::new(&env, &campaign.token).transfer(
+        Self::transfer_if_positive(
+            &env,
+            &campaign.token,
             &sponsor,
-            env.current_contract_address(),
-            &amount,
+            &env.current_contract_address(),
+            amount,
         );
 
         let pool = SponsorPool {
@@ -1946,13 +1954,13 @@ impl Aidline {
         storage::remove_sponsor_pool(&env, campaign_id, &sponsor);
         storage::remove_campaign_sponsor(&env, campaign_id, &sponsor);
 
-        if remaining > 0 {
-            token::Client::new(&env, &campaign.token).transfer(
-                &env.current_contract_address(),
-                &sponsor,
-                &remaining,
-            );
-        }
+        Self::transfer_if_positive(
+            &env,
+            &campaign.token,
+            &env.current_contract_address(),
+            &sponsor,
+            remaining,
+        );
 
         SponsorPoolReturned {
             campaign_id,
@@ -2597,10 +2605,12 @@ impl Aidline {
         if fee > 0
             && let Some(ref treasury_addr) = treasury
         {
-            token::Client::new(env, &campaign.token).transfer(
+            Self::transfer_if_positive(
+                env,
+                &campaign.token,
                 &env.current_contract_address(),
                 treasury_addr,
-                &fee,
+                fee,
             );
         }
 
@@ -2782,13 +2792,13 @@ impl Aidline {
     fn execute_refund(env: &Env, donor: &Address, campaign_id: u64) -> Result<i128, Error> {
         let (campaign, amount) = Self::take_refund(env, donor, campaign_id)?;
 
-        if amount > 0 {
-            token::Client::new(env, &campaign.token).transfer(
-                &env.current_contract_address(),
-                donor,
-                &amount,
-            );
-        }
+        Self::transfer_if_positive(
+            env,
+            &campaign.token,
+            &env.current_contract_address(),
+            donor,
+            amount,
+        );
 
         Refunded {
             campaign_id,
@@ -3440,17 +3450,35 @@ impl Aidline {
         Ok(())
     }
 
+    /// Transfers `amount` tokens from `from` to `to` only when `amount > 0`,
+    /// avoiding zero-value cross-contract token calls.
+    fn transfer_if_positive(
+        env: &Env,
+        token_addr: &Address,
+        from: &Address,
+        to: &Address,
+        amount: i128,
+    ) {
+        if amount > 0 {
+            token::Client::new(env, token_addr).transfer(from, to, &amount);
+        }
+    }
+
     /// Pays `amount` out of escrow to the campaign's beneficiary, or splits it
     /// across its beneficiaries (Issue #116). Every share is rounded down and
     /// the leftover goes to the first beneficiary, so the payments always sum to
     /// exactly `amount`.
     fn pay_beneficiaries(env: &Env, campaign: &Campaign, amount: i128) {
-        let tok = token::Client::new(env, &campaign.token);
+        if amount <= 0 {
+            return;
+        }
         let from = env.current_contract_address();
         let Some(list) = storage::beneficiaries(env, campaign.id) else {
-            tok.transfer(&from, &campaign.beneficiary, &amount);
+            Self::transfer_if_positive(env, &campaign.token, &from, &campaign.beneficiary, amount);
             return;
         };
+
+        let tok = token::Client::new(env, &campaign.token);
 
         let mut shares: Vec<i128> = Vec::new(env);
         let mut paid: i128 = 0;
