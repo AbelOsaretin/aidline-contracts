@@ -2578,6 +2578,7 @@ impl Aidline {
         };
 
         let beneficiary_payout = remaining - fee;
+        let mut immediate_beneficiary_payout: i128 = 0;
 
         if beneficiary_payout > 0 {
             let stream_days = storage::milestone_stream_days(env, campaign_id)
@@ -2599,9 +2600,11 @@ impl Aidline {
                 );
             } else {
                 Self::pay_beneficiaries(env, &campaign, beneficiary_payout);
+                immediate_beneficiary_payout = beneficiary_payout;
             }
         }
 
+        let mut fee_transferred: i128 = 0;
         if fee > 0
             && let Some(ref treasury_addr) = treasury
         {
@@ -2612,7 +2615,10 @@ impl Aidline {
                 treasury_addr,
                 fee,
             );
+            fee_transferred = fee;
         }
+
+        let net_transferred = immediate_beneficiary_payout + fee_transferred;
 
         campaign.released += remaining;
         campaign.milestones_released += 1;
@@ -2630,6 +2636,7 @@ impl Aidline {
             index,
             amount: milestone_amount,
             fee,
+            net_transferred,
             proof_uri,
         }
         .publish(env);
