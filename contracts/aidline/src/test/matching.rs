@@ -236,10 +236,58 @@ fn unmatched_pool_balance_returns_to_the_sponsor_after_the_deadline() {
     s.pass_deadline();
     assert_eq!(s.client.return_sponsor_pool(&sponsor, &id), 999_900);
     assert_eq!(s.token.balance(&sponsor), 9_999_900);
-    assert!(s.client.get_sponsor_pool(&id, &sponsor).is_none());
+
+    let returned_pool = s.client.get_sponsor_pool(&id, &sponsor).unwrap();
+    assert_eq!(returned_pool.deposited, 1_000_000);
+    assert_eq!(returned_pool.matched, 100);
+    assert_eq!(returned_pool.remaining, 0);
+    assert_eq!(returned_pool.status, SponsorPoolStatus::Returned);
+
     assert_eq!(
         s.client.try_return_sponsor_pool(&sponsor, &id),
-        Err(Ok(Error::SponsorPoolNotFound))
+        Err(Ok(Error::PoolNotReturnable))
+    );
+}
+
+#[test]
+fn fully_matched_pool_retains_returned_status_and_rejects_second_return() {
+    let s = Setup::new();
+    let id = s.client.create_campaign(
+        &s.creator,
+        &s.beneficiary,
+        &s.verifier,
+        &s.token.address,
+        &CampaignKind::Emergency,
+        &String::from_str(&s.env, "ipfs://full-match"),
+        &(s.env.ledger().timestamp() + 30 * DAY),
+        &vec![&s.env, 2_000_000],
+    );
+    let sponsor = s.donor(2_000_000);
+    let donor = s.donor(1_000_000);
+    s.client
+        .deposit_sponsor_pool(&sponsor, &id, &10_000, &1_000_000);
+    s.client.donate(&donor, &id, &1_000_000);
+    assert_eq!(
+        s.client.apply_matching(&sponsor, &id, &donor, &1_000_000),
+        1_000_000
+    );
+
+    let active_pool = s.client.get_sponsor_pool(&id, &sponsor).unwrap();
+    assert_eq!(active_pool.status, SponsorPoolStatus::Active);
+    assert_eq!(active_pool.remaining, 0);
+
+    s.pass_deadline();
+    assert_eq!(s.client.return_sponsor_pool(&sponsor, &id), 0);
+
+    let returned_pool = s.client.get_sponsor_pool(&id, &sponsor).unwrap();
+    assert_eq!(returned_pool.deposited, 1_000_000);
+    assert_eq!(returned_pool.matched, 1_000_000);
+    assert_eq!(returned_pool.remaining, 0);
+    assert_eq!(returned_pool.status, SponsorPoolStatus::Returned);
+
+    assert_eq!(
+        s.client.try_return_sponsor_pool(&sponsor, &id),
+        Err(Ok(Error::PoolNotReturnable))
     );
 }
 

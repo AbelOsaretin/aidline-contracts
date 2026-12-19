@@ -269,7 +269,7 @@ When `pool.remaining == 0`, `apply_matching` returns 0. No error is raised; the 
 
 ### How unused funds are returned
 
-After the campaign is no longer active (Completed, Cancelled, or past its deadline), the sponsor calls `return_sponsor_pool`. The remaining pool balance is transferred back to the sponsor and the pool record is deleted.
+After the campaign is no longer active (Completed, Cancelled, or past its deadline), the sponsor calls `return_sponsor_pool`. The remaining pool balance is transferred back to the sponsor, `pool.remaining` is set to `0`, and `pool.status` is updated to `Returned` so historical metrics (`deposited`, `matched`) remain queryable.
 
 ### Why `apply_matching` is separate from `donate`
 
@@ -280,7 +280,7 @@ Soroban persistent storage does not support prefix-scanning (iterating all keys 
 - **Funds are always real.** The pool is funded up front, so `apply_matching` never mints tokens, it only moves accounting entries.
 - **Sponsors share in refunds.** The sponsor's matched amount is recorded as a `Contribution` entry, so they receive a pro-rata refund of unmatched/unreleased funds when a campaign is cancelled or expired. Additionally, `return_sponsor_pool` returns any tokens that were deposited but never matched.
 - **No overfunding.** The campaign-headroom cap ensures that matching cannot push `raised` above `goal`.
-- **One pool per sponsor per campaign.** Prevents accidental double-deposits. A sponsor must call `return_sponsor_pool` to clear a pool before creating a new one.
+- **One pool per sponsor per campaign.** Prevents accidental double-deposits. Only one matching pool may be opened per sponsor on a given campaign.
 - **Integer truncation.** All matching uses integer division truncating toward zero. This means dust can accumulate in the pool but no funds are ever created from nothing.
 
 ---

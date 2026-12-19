@@ -136,7 +136,18 @@ pub struct Campaign {
 /// so the sponsor's share of any pro‑rata refund is properly tracked.
 ///
 /// After the campaign ends (completed, cancelled, or expired) the sponsor
-/// can call `return_sponsor_pool` to withdraw whatever remains.
+/// can call `return_sponsor_pool` to withdraw whatever remains; the record is
+/// retained with `remaining = 0` and `status = SponsorPoolStatus::Returned` for
+/// historical reporting.
+#[contracttype]
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum SponsorPoolStatus {
+    /// Pool is active and available for matching while the campaign is open.
+    Active,
+    /// Unused balance has been returned to the sponsor; record retained for history.
+    Returned,
+}
+
 #[contracttype]
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct SponsorPool {
@@ -154,6 +165,8 @@ pub struct SponsorPool {
     pub remaining: i128,
     /// Total tokens already matched and added to the campaign's raised amount.
     pub matched: i128,
+    /// Lifecycle status of this pool.
+    pub status: SponsorPoolStatus,
 }
 
 /// A milestone approval waiting out its challenge window (Issue #115).

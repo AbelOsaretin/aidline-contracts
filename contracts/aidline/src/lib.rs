@@ -25,8 +25,8 @@ use soroban_sdk::{
 pub use errors::Error;
 pub use types::{
     Beneficiary, BondStatus, Campaign, CampaignKind, CampaignStatus, PendingApproval, Pledge,
-    QueuedAction, RejectionReason, Role, SponsorPool, Stream, TimelockedAction, VerifierBond,
-    VerifierStats,
+    QueuedAction, RejectionReason, Role, SponsorPool, SponsorPoolStatus, Stream, TimelockedAction,
+    VerifierBond, VerifierStats,
 };
 
 use events::{
@@ -1806,6 +1806,7 @@ impl Aidline {
             deposited: amount,
             remaining: amount,
             matched: 0,
+            status: SponsorPoolStatus::Active,
         };
         storage::save_sponsor_pool(&env, &pool);
         storage::add_campaign_sponsor(&env, campaign_id, &sponsor);
@@ -1855,6 +1856,9 @@ impl Aidline {
 
         let mut pool =
             storage::sponsor_pool(&env, campaign_id, &sponsor).ok_or(Error::SponsorPoolNotFound)?;
+        if pool.status != SponsorPoolStatus::Active {
+            return Ok(0);
+        }
 
         let mut campaign = storage::campaign(&env, campaign_id)?;
         Self::ensure_open(&env, &campaign)?;
@@ -1923,16 +1927,18 @@ impl Aidline {
     /// Returns the sponsor's unmatched pool balance after the campaign ends.
     ///
     /// Can only be called once the campaign is no longer active (completed,
-    /// cancelled, or past its deadline). The remaining pool balance is
-    /// transferred back to `sponsor` and the pool record is deleted. Emits
-    /// [`SponsorPoolReturned`] and returns the amount returned.
+    /// cancelled, or past its deadline) and the pool has not already been
+    /// returned. The remaining pool balance is transferred back to `sponsor`,
+    /// `pool.remaining` is set to `0`, and `pool.status` is marked
+    /// [`SponsorPoolStatus::Returned`] so historical metrics remain queryable.
+    /// Emits [`SponsorPoolReturned`] and returns the amount returned.
     ///
     /// # Errors
     /// - [`Error::SponsorPoolNotFound`]: no pool exists for this sponsor and
     ///   campaign.
     /// - [`Error::CampaignNotFound`]: no campaign with `campaign_id` exists.
     /// - [`Error::PoolNotReturnable`]: campaign is still active and has not
-    ///   yet expired.
+    ///   yet expired, or the pool has already been returned.
     pub fn return_sponsor_pool(
         env: Env,
         sponsor: Address,
@@ -1940,8 +1946,12 @@ impl Aidline {
     ) -> Result<i128, Error> {
         sponsor.require_auth();
 
-        let pool =
+        let mut pool =
             storage::sponsor_pool(&env, campaign_id, &sponsor).ok_or(Error::SponsorPoolNotFound)?;
+
+        if pool.status != SponsorPoolStatus::Active {
+            return Err(Error::PoolNotReturnable);
+        }
 
         let campaign = storage::campaign(&env, campaign_id)?;
 
@@ -1952,8 +1962,9 @@ impl Aidline {
         }
 
         let remaining = pool.remaining;
-        storage::remove_sponsor_pool(&env, campaign_id, &sponsor);
-        storage::remove_campaign_sponsor(&env, campaign_id, &sponsor);
+        pool.remaining = 0;
+        pool.status = SponsorPoolStatus::Returned;
+        storage::save_sponsor_pool(&env, &pool);
 
         Self::transfer_if_positive(
             &env,

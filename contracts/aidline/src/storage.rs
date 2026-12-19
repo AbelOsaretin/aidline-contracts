@@ -505,11 +505,6 @@ pub fn save_sponsor_pool(env: &Env, pool: &SponsorPool) {
     bump(env, &key);
 }
 
-pub fn remove_sponsor_pool(env: &Env, campaign_id: u64, sponsor: &Address) {
-    let key = DataKey::SponsorPool(campaign_id, sponsor.clone());
-    env.storage().persistent().remove(&key);
-}
-
 pub fn campaign_sponsors(env: &Env, campaign_id: u64) -> Vec<Address> {
     let key = DataKey::CampaignSponsors(campaign_id);
     if let Some(sponsors) = env.storage().persistent().get(&key) {
@@ -530,25 +525,6 @@ pub fn add_campaign_sponsor(env: &Env, campaign_id: u64, sponsor: &Address) {
     if !sponsors.contains(sponsor) {
         sponsors.push_back(sponsor.clone());
         env.storage().persistent().set(&key, &sponsors);
-        bump(env, &key);
-    }
-}
-
-pub fn remove_campaign_sponsor(env: &Env, campaign_id: u64, sponsor: &Address) {
-    let key = DataKey::CampaignSponsors(campaign_id);
-    let Some(sponsors): Option<Vec<Address>> = env.storage().persistent().get(&key) else {
-        return;
-    };
-    let mut remaining = Vec::new(env);
-    for addr in sponsors.iter() {
-        if addr != *sponsor {
-            remaining.push_back(addr);
-        }
-    }
-    if remaining.is_empty() {
-        env.storage().persistent().remove(&key);
-    } else {
-        env.storage().persistent().set(&key, &remaining);
         bump(env, &key);
     }
 }
