@@ -341,14 +341,17 @@ fn verifier_reregistration_preserves_historical_bond_record() {
 fn slashing_moves_the_bond_into_the_recovery_pool_for_donors() {
     let s = Setup::new();
     let v = s.bonded_verifier(1_000, 400);
-    let id = s.campaign();
+    let id = s.campaign_for(&v);
+    let donor = s.donor(500);
+    s.client.donate(&donor, &id, &500);
 
     s.client.slash_verifier(&s.admin, &v, &id, &150);
 
     let bond = s.client.get_verifier_bond(&v).unwrap();
     assert_eq!(bond.remaining, 250);
     assert_eq!(bond.status, BondStatus::Active);
-    assert_eq!(s.client.get_campaign(&id).raised, 0);
+    // The slash moves bond custody into recovery without touching raised.
+    assert_eq!(s.client.get_campaign(&id).raised, 500);
     assert_eq!(s.client.slashed_recovery(&id), 150);
 }
 
@@ -356,7 +359,7 @@ fn slashing_moves_the_bond_into_the_recovery_pool_for_donors() {
 fn slashed_bond_is_split_pro_rata_among_refunding_donors() {
     let s = Setup::new();
     let v = s.bonded_verifier(1_000, 400);
-    let id = s.campaign(); // Goal 1000
+    let id = s.campaign_for(&v); // Goal 1000
     let donor_a = s.donor(600);
     let donor_b = s.donor(400);
     s.client.donate(&donor_a, &id, &600);
@@ -377,7 +380,9 @@ fn slashed_bond_is_split_pro_rata_among_refunding_donors() {
 fn slashing_the_whole_bond_marks_it_slashed() {
     let s = Setup::new();
     let v = s.bonded_verifier(1_000, 400);
-    let id = s.campaign();
+    let id = s.campaign_for(&v);
+    let donor = s.donor(100);
+    s.client.donate(&donor, &id, &100);
     s.client.slash_verifier(&s.admin, &v, &id, &400);
     assert_eq!(
         s.client.get_verifier_bond(&v).unwrap().status,
@@ -458,7 +463,9 @@ fn slashing_completed_campaign_fails_and_does_not_deduct_bond() {
     assert_eq!(bond.remaining, 400);
 
     // Slashing a cancelled campaign succeeds
-    let id_cancelled = s.campaign();
+    let id_cancelled = s.campaign_for(&v);
+    let donor2 = s.donor(100);
+    s.client.donate(&donor2, &id_cancelled, &100);
     s.client.cancel_campaign(&s.creator, &id_cancelled);
     assert_eq!(
         s.client.get_campaign(&id_cancelled).status,
@@ -468,6 +475,56 @@ fn slashing_completed_campaign_fails_and_does_not_deduct_bond() {
     let bond_after = s.client.get_verifier_bond(&v).unwrap();
     assert_eq!(bond_after.remaining, 300);
     assert_eq!(s.client.slashed_recovery(&id_cancelled), 100);
+}
+
+// ─── Issue #296: a slash needs the verifier assigned to the campaign ─────────
+
+#[test]
+fn slash_requires_the_verifier_to_be_assigned_to_the_campaign() {
+    let s = Setup::new();
+    let a = s.bonded_verifier(1_000, 400);
+    let b = s.bonded_verifier(1_000, 400);
+    let id = s.campaign_for(&a);
+    let donor = s.donor(100);
+    s.client.donate(&donor, &id, &100);
+
+    // B never supervised this campaign, so the slash must be refused.
+    assert_eq!(
+        s.client.try_slash_verifier(&s.admin, &b, &id, &100),
+        Err(Ok(Error::NotVerifier))
+    );
+    assert_eq!(s.client.get_verifier_bond(&b).unwrap().remaining, 400);
+    assert_eq!(s.client.slashed_recovery(&id), 0);
+
+    // The assigned verifier is still slashable on their own campaign.
+    s.client.slash_verifier(&s.admin, &a, &id, &100);
+    assert_eq!(s.client.get_verifier_bond(&a).unwrap().remaining, 300);
+    assert_eq!(s.client.slashed_recovery(&id), 100);
+}
+
+// ─── Issue #297: a slash needs donors worth compensating ─────────────────────
+
+#[test]
+fn slash_rejects_campaigns_with_zero_raised_funds() {
+    let s = Setup::new();
+    let v = s.bonded_verifier(1_000, 400);
+    let id = s.campaign_for(&v); // No donations yet.
+
+    assert_eq!(
+        s.client.try_slash_verifier(&s.admin, &v, &id, &100),
+        Err(Ok(Error::InvalidAmount))
+    );
+    let bond = s.client.get_verifier_bond(&v).unwrap();
+    assert_eq!(bond.remaining, 400);
+    assert_eq!(bond.status, BondStatus::Active);
+    assert_eq!(s.client.slashed_recovery(&id), 0);
+
+    // Once a donor has contributed the slash succeeds again.
+    let donor = s.donor(100);
+    s.client.donate(&donor, &id, &100);
+    s.client.slash_verifier(&s.admin, &v, &id, &100);
+    assert_eq!(s.client.get_verifier_bond(&v).unwrap().remaining, 300);
+    assert_eq!(s.client.slashed_recovery(&id), 100);
 }
 
 // ─── Issue #177: Bond withdrawal delay upper bound ───────────────────────────
@@ -600,7 +657,7 @@ fn slashing_preserves_contract_token_accounting_invariant() {
     let v1 = s.bonded_verifier(1_000, 400);
     let v2 = s.bonded_verifier(1_000, 300);
 
-    let c0 = s.campaign(); // goal 1000
+    let c0 = s.campaign_for(&v1); // goal 1000
     let c1 = s.campaign(); // goal 1000
 
     let donor_a = s.donor(600);

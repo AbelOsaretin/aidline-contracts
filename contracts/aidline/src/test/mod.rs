@@ -88,10 +88,16 @@ impl<'a> Setup<'a> {
 
     /// Campaign with three milestones of 300, 300 and 400 (goal 1000).
     fn campaign(&self) -> u64 {
+        self.campaign_for(&self.verifier)
+    }
+
+    /// Same as [`Setup::campaign`] but supervised by `verifier` instead of the
+    /// fixture's default one, so tests can slash or reassign that verifier.
+    fn campaign_for(&self, verifier: &Address) -> u64 {
         self.client.create_campaign(
             &self.creator,
             &self.beneficiary,
-            &self.verifier,
+            verifier,
             &self.token.address,
             &CampaignKind::Emergency,
             &String::from_str(&self.env, "ipfs://flood-relief"),

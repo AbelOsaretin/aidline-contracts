@@ -72,7 +72,9 @@ fn a_reassigned_campaign_counts_for_the_verifier_who_held_it() {
 fn slashes_add_up_in_total_slashed() {
     let s = Setup::new();
     let v = s.bonded_verifier(1_000, 400);
-    let id = s.campaign();
+    let id = s.campaign_for(&v);
+    let donor = s.donor(100);
+    s.client.donate(&donor, &id, &100);
 
     s.client.slash_verifier(&s.admin, &v, &id, &150);
     s.client.slash_verifier(&s.admin, &v, &id, &50);

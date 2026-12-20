@@ -128,7 +128,9 @@ fn old_admin_cannot_slash_verifier_after_set_admin() {
     s.client.set_admin(&new_admin);
 
     let v = s.bonded_verifier(1_000, 400);
-    let id = s.campaign();
+    let id = s.campaign_for(&v);
+    let donor = s.donor(100);
+    s.client.donate(&donor, &id, &100);
 
     let auth = MockAuth {
         address: &old_admin,

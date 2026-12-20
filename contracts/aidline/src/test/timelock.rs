@@ -91,7 +91,9 @@ fn admin_can_cancel_a_queued_action() {
 fn queued_slash_runs_the_normal_slash_logic_after_the_delay() {
     let s = Setup::new();
     let v = s.bonded_verifier(1_000, 400);
-    let id = s.campaign();
+    let id = s.campaign_for(&v);
+    let donor = s.donor(100);
+    s.client.donate(&donor, &id, &100);
 
     let action = s
         .client
