@@ -128,3 +128,64 @@ fn every_call_in_the_ceiling_table_is_measured() {
     }
     assert_eq!(CEILINGS.len(), measured.len());
 }
+
+#[test]
+fn total_obligations_and_sweep_dust_cost_constant_with_campaign_count() {
+    let s = Setup::new();
+    let donor = s.donor(1_000_000);
+    let sponsor = s.donor(5_000_000);
+
+    // A single campaign holding escrow plus an active sponsor pool.
+    let first = s.campaign();
+    s.client.donate(&donor, &first, &400);
+    s.client
+        .deposit_sponsor_pool(&sponsor, &first, &5_000, &1_000_000);
+
+    start(&s);
+    let few = s.client.total_obligations(&s.token.address);
+    let few_budget = s.env.cost_estimate().budget();
+    let few_obligations_cpu = few_budget.cpu_instruction_cost();
+    let few_obligations_memory = few_budget.memory_bytes_cost();
+
+    start(&s);
+    let few_sweep = s
+        .client
+        .sweep_dust(&s.token.address, &Address::generate(&s.env));
+    let few_budget = s.env.cost_estimate().budget();
+    let few_sweep_cpu = few_budget.cpu_instruction_cost();
+    let few_sweep_memory = few_budget.memory_bytes_cost();
+
+    // 100 more campaigns with live escrow must not change the read cost.
+    for _ in 0..100 {
+        let id = s.campaign();
+        s.client.donate(&donor, &id, &400);
+    }
+
+    start(&s);
+    let many = s.client.total_obligations(&s.token.address);
+    let many_budget = s.env.cost_estimate().budget();
+    let many_obligations_cpu = many_budget.cpu_instruction_cost();
+    let many_obligations_memory = many_budget.memory_bytes_cost();
+
+    start(&s);
+    let many_sweep = s
+        .client
+        .sweep_dust(&s.token.address, &Address::generate(&s.env));
+    let many_budget = s.env.cost_estimate().budget();
+    let many_sweep_cpu = many_budget.cpu_instruction_cost();
+    let many_sweep_memory = many_budget.memory_bytes_cost();
+
+    assert!(many > few, "more campaigns must raise total obligations");
+    assert_eq!(few_sweep, 0, "no dust while escrow is fully backed");
+    assert_eq!(many_sweep, 0, "no dust while escrow is fully backed");
+    assert_eq!(
+        few_obligations_cpu, many_obligations_cpu,
+        "total_obligations must cost the same at any campaign count"
+    );
+    assert_eq!(few_obligations_memory, many_obligations_memory);
+    assert_eq!(
+        few_sweep_cpu, many_sweep_cpu,
+        "sweep_dust must cost the same at any campaign count"
+    );
+    assert_eq!(few_sweep_memory, many_sweep_memory);
+}

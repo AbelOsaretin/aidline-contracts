@@ -524,10 +524,10 @@ impl Aidline {
     /// after all refunds on finalized campaigns have been claimed) to `to`.
     ///
     /// Only the admin may call this. Computes total active contract obligations
-    /// (unreleased campaign escrow, slashed recovery reserves, unclaimed
-    /// streams, active sponsor pools, and active or pending-withdrawal verifier
-    /// bonds) and restricts the transfer strictly to
-    /// `actual_balance - obligations` (clamped at `0`). Emits [`DustSwept`]
+    /// for `token` (unreleased campaign escrow, slashed recovery reserves,
+    /// unclaimed streams, active sponsor pools, and active or
+    /// pending-withdrawal verifier bonds) and restricts the transfer strictly
+    /// to `actual_balance - obligations` (clamped at `0`). Emits [`DustSwept`]
     /// and returns the amount swept.
     ///
     /// # Errors
@@ -535,30 +535,28 @@ impl Aidline {
     ///   contract address itself.
     /// - [`Error::TokenTransferFailed`]: transferring the surplus dust to `to`
     ///   failed.
-    pub fn sweep_dust(env: Env, to: Address) -> Result<i128, Error> {
+    pub fn sweep_dust(env: Env, token: Address, to: Address) -> Result<i128, Error> {
         storage::admin(&env)?.require_auth();
         storage::bump_instance(&env);
         if to == env.current_contract_address() {
             return Err(Error::Unauthorized);
         }
 
-        let token_addr = storage::token(&env)?;
         let actual_balance =
-            token::Client::new(&env, &token_addr).balance(&env.current_contract_address());
-        let obligations = Self::compute_total_obligations(&env, &token_addr);
+            token::Client::new(&env, &token).balance(&env.current_contract_address());
+        let obligations = Self::compute_total_obligations(&env, &token);
         let surplus = (actual_balance - obligations).max(0);
 
         if surplus > 0 {
-            Self::safe_transfer(
-                &env,
-                &token_addr,
-                &env.current_contract_address(),
-                &to,
-                surplus,
-            )?;
+            Self::safe_transfer(&env, &token, &env.current_contract_address(), &to, surplus)?;
         }
 
-        DustSwept { to, amount: surplus }.publish(&env);
+        DustSwept {
+            to,
+            token,
+            amount: surplus,
+        }
+        .publish(&env);
         Ok(surplus)
     }
 
@@ -900,6 +898,7 @@ impl Aidline {
             return Err(Error::CampaignNotActive);
         }
 
+        let obligation_before = Self::campaign_obligation(&env, &campaign);
         bond.remaining -= slash_amount;
         if bond.remaining == 0 {
             bond.status = BondStatus::Slashed;
@@ -915,6 +914,7 @@ impl Aidline {
 
         let recovery = storage::slashed_recovery(&env, campaign_id);
         storage::set_slashed_recovery(&env, campaign_id, recovery + slash_amount);
+        Self::sync_token_obligation(&env, &campaign, obligation_before);
 
         BondSlashed {
             verifier: verifier.clone(),
@@ -1817,6 +1817,7 @@ impl Aidline {
             accepted,
         )?;
 
+        let obligation_before = Self::campaign_obligation(&env, &campaign);
         campaign.raised = campaign
             .raised
             .checked_add(accepted)
@@ -1827,6 +1828,7 @@ impl Aidline {
         let unmatched = storage::unmatched_donation(&env, campaign_id, &donor);
         storage::set_unmatched_donation(&env, campaign_id, &donor, unmatched + accepted);
         storage::add_campaign_donor(&env, campaign_id, &donor);
+        Self::sync_token_obligation(&env, &campaign, obligation_before);
 
         Donated {
             campaign_id,
@@ -1902,6 +1904,8 @@ impl Aidline {
             amount,
         )?;
 
+        let obligation_before = Self::campaign_obligation(&env, &campaign);
+
         let pool = SponsorPool {
             sponsor: sponsor.clone(),
             campaign_id,
@@ -1914,6 +1918,7 @@ impl Aidline {
         };
         storage::save_sponsor_pool(&env, &pool);
         storage::add_campaign_sponsor(&env, campaign_id, &sponsor);
+        Self::sync_token_obligation(&env, &campaign, obligation_before);
 
         SponsorPoolDeposited {
             campaign_id,
@@ -2005,6 +2010,7 @@ impl Aidline {
             .min(eligible);
         storage::set_unmatched_donation(&env, campaign_id, &donor, unmatched - consumed);
 
+        let obligation_before = Self::campaign_obligation(&env, &campaign);
         pool.remaining -= matched_amount;
         pool.matched += matched_amount;
         storage::save_sponsor_pool(&env, &pool);
@@ -2015,6 +2021,7 @@ impl Aidline {
         let prev = storage::contribution(&env, campaign_id, &sponsor);
         storage::set_contribution(&env, campaign_id, &sponsor, prev + matched_amount);
         storage::add_campaign_donor(&env, campaign_id, &sponsor);
+        Self::sync_token_obligation(&env, &campaign, obligation_before);
 
         MatchingApplied {
             campaign_id,
@@ -2067,10 +2074,12 @@ impl Aidline {
             return Err(Error::PoolNotReturnable);
         }
 
+        let obligation_before = Self::campaign_obligation(&env, &campaign);
         let remaining = pool.remaining;
         pool.remaining = 0;
         pool.status = SponsorPoolStatus::Returned;
         storage::save_sponsor_pool(&env, &pool);
+        Self::sync_token_obligation(&env, &campaign, obligation_before);
 
         Self::transfer_if_positive(
             &env,
@@ -2222,6 +2231,7 @@ impl Aidline {
     pub fn claim_streamed(env: Env, campaign_id: u64) -> Result<i128, Error> {
         let campaign = storage::campaign(&env, campaign_id)?;
         campaign.beneficiary.require_auth();
+        let obligation_before = Self::campaign_obligation(&env, &campaign);
 
         let mut claimable: i128 = 0;
         for index in 0..campaign.milestones_released {
@@ -2239,6 +2249,7 @@ impl Aidline {
         }
 
         Self::pay_beneficiaries(&env, &campaign, claimable)?;
+        Self::sync_token_obligation(&env, &campaign, obligation_before);
         StreamClaimed {
             campaign_id,
             amount: claimable,
@@ -2435,12 +2446,14 @@ impl Aidline {
         // Advance is the lesser of the 20% cap and available escrow.
         let advance = if available < cap { available } else { cap };
 
+        let obligation_before = Self::campaign_obligation(&env, &campaign);
         Self::pay_beneficiaries(&env, &campaign, advance)?;
 
         // Record: advance is accounted as both released and emergency_advance.
         campaign.released += advance;
         campaign.emergency_advance = advance;
         storage::save_campaign(&env, &campaign);
+        Self::sync_token_obligation(&env, &campaign, obligation_before);
 
         EmergencyAdvanceReleased {
             campaign_id,
@@ -2679,6 +2692,7 @@ impl Aidline {
         proof_uri: String,
     ) -> Result<i128, Error> {
         let campaign_id = campaign.id;
+        let obligation_before = Self::campaign_obligation(env, &campaign);
         let already_paid = if index == 0 {
             campaign.emergency_advance
         } else {
@@ -2767,6 +2781,7 @@ impl Aidline {
             Self::bump_all_verifiers(env, &campaign.verifiers, |s| s.campaigns_completed += 1);
         }
         storage::save_campaign(env, &campaign);
+        Self::sync_token_obligation(env, &campaign, obligation_before);
 
         let is_completed = campaign.status == CampaignStatus::Completed;
         MilestoneReleased {
@@ -2969,6 +2984,7 @@ impl Aidline {
     ) -> Result<(Campaign, i128), Error> {
         Self::ensure_current_schema(env)?;
         let mut campaign = storage::campaign(env, campaign_id)?;
+        let obligation_before = Self::campaign_obligation(env, &campaign);
 
         let expired = Self::is_expired(env, &campaign);
         let ended = campaign.status == CampaignStatus::Cancelled || expired;
@@ -3007,6 +3023,7 @@ impl Aidline {
             let refunded = storage::total_refunded(env, campaign_id);
             storage::set_total_refunded(env, campaign_id, refunded + amount);
         }
+        Self::sync_token_obligation(env, &campaign, obligation_before);
         Ok((campaign, amount))
     }
 
@@ -3049,6 +3066,7 @@ impl Aidline {
 
         let mut target = storage::campaign(&env, to_campaign)?;
         Self::ensure_open(&env, &target)?;
+        let target_obligation_before = Self::campaign_obligation(&env, &target);
 
         let (source, amount) = Self::take_refund(&env, &donor, from_campaign)?;
         if source.token != target.token {
@@ -3070,7 +3088,10 @@ impl Aidline {
         storage::save_campaign(&env, &target);
         let previous = storage::contribution(&env, to_campaign, &donor);
         storage::set_contribution(&env, to_campaign, &donor, previous + amount);
+        let unmatched = storage::unmatched_donation(&env, to_campaign, &donor);
+        storage::set_unmatched_donation(&env, to_campaign, &donor, unmatched + amount);
         storage::add_campaign_donor(&env, to_campaign, &donor);
+        Self::sync_token_obligation(&env, &target, target_obligation_before);
 
         Refunded {
             campaign_id: from_campaign,
@@ -4146,34 +4167,32 @@ impl Aidline {
         ended || Self::is_overdue(env, campaign)
     }
 
-    /// Computes total token obligations for `token` across all non-archived
-    /// campaigns (escrow, slashed recovery, unclaimed streams, sponsor pools)
+    /// Computes total token obligations for `token` in O(1): the incremental
+    /// per-token obligation counter maintained by [`Self::sync_token_obligation`]
     /// plus active/pending-withdrawal verifier bonds when `token` is the
     /// default bond token.
     fn compute_total_obligations(env: &Env, token: &Address) -> i128 {
-        let mut total: i128 = 0;
+        let mut total = storage::token_obligation(env, token);
 
         if storage::token(env).is_ok_and(|t| *token == t) {
             total += storage::total_bonded(env);
         }
 
-        let count = storage::campaign_count(env);
-        for id in 0..count {
-            let Some(campaign): Option<Campaign> =
-                env.storage().persistent().get(&types::DataKey::Campaign(id))
-            else {
-                continue;
-            };
-            if campaign.token != *token {
-                continue;
-            }
-            total += Self::campaign_obligation(env, &campaign);
-        }
-
         total
     }
 
+    /// Records the change of `campaign`'s obligation since `before` into the
+    /// per-token obligation counter. Call after persisting the change, with
+    /// `before` captured while storage still held the pre-change state.
+    fn sync_token_obligation(env: &Env, campaign: &Campaign, before: i128) {
+        let after = Self::campaign_obligation(env, campaign);
+        if after != before {
+            storage::add_token_obligation(env, &campaign.token, after - before);
+        }
+    }
+
     /// Computes the remaining token obligation held in escrow for `campaign`.
+    /// Also used to maintain the incremental per-token obligation counter.
     fn campaign_obligation(env: &Env, campaign: &Campaign) -> i128 {
         let id = campaign.id;
         let mut total: i128 = 0;

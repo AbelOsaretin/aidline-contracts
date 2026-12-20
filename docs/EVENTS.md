@@ -56,7 +56,7 @@ All entity-scoped events follow a uniform topic hierarchy:
 | `CampaignExtended` | `cmp_ext` | `(symbol, campaign_id)` | `(old_deadline, new_deadline)` | `extend_deadline`, `extend_deadline_by` |
 | `RoleGranted` | `role_grnt` | `(symbol, account, role)` | `()` (empty) | `grant_role` |
 | `RoleRevoked` | `role_rvk` | `(symbol, account, role)` | `()` (empty) | `revoke_role` |
-| `DustSwept` | `dust_swp` | `(symbol, to)` | `amount` | `sweep_dust` |
+| `DustSwept` | `dust_swp` | `(symbol, to, token)` | `amount` | `sweep_dust` |
 
 ---
 
@@ -431,8 +431,9 @@ Emitted when the admin updates the required verifier bond amount.
 Emitted when the admin sweeps abandoned rounding dust or surplus balance exceeding all active contract obligations.
 - **Fields in code**:
   1. `to: Address`
-  2. `amount: i128`
-- **Topics**: `(symbol_short!("dust_swp"), to: Address)`
+  2. `token: Address`
+  3. `amount: i128`
+- **Topics**: `(symbol_short!("dust_swp"), to: Address, token: Address)`
 - **Data**: `amount: i128`
 - **Emitted by**: `sweep_dust`
 

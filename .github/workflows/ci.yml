@@ -10,15 +10,21 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
-      - uses: dtolnay/rust-toolchain@stable
+      - uses: dtolnay/rust-toolchain@master
         with:
+          # Keep in sync with rust-toolchain.toml.
+          toolchain: "1.95.0"
           targets: wasm32v1-none
           components: rustfmt, clippy
       - uses: Swatinem/rust-cache@v2
       - name: Format
         run: cargo fmt --all -- --check
+      - name: Format (fuzz)
+        run: cd fuzz && cargo fmt --all -- --check
       - name: Lint
         run: cargo clippy --all-targets -- -D warnings
+      - name: Lint (fuzz)
+        run: cd fuzz && cargo clippy --all-targets -- -D warnings
       - name: Test
         run: cargo test
       - name: Install Stellar CLI
@@ -71,7 +77,10 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
-      - uses: dtolnay/rust-toolchain@stable
+      - uses: dtolnay/rust-toolchain@master
+        with:
+          # Keep in sync with rust-toolchain.toml.
+          toolchain: "1.95.0"
       - uses: Swatinem/rust-cache@v2
         with:
           key: audit

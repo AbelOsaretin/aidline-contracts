@@ -108,3 +108,22 @@ fn rollover_requires_a_refundable_source() {
         Err(Ok(Error::RefundNotAvailable))
     );
 }
+
+#[test]
+fn rollover_credits_unmatched_donation_so_target_funds_can_be_matched() {
+    let s = Setup::new();
+    let from = s.campaign();
+    let to = s.campaign(); // Goal 1000
+    let sponsor = s.donor(1_000_000);
+    let donor = s.donor(200);
+
+    s.client
+        .deposit_sponsor_pool(&sponsor, &to, &5_000, &1_000_000);
+    s.client.donate(&donor, &from, &200);
+    s.client.cancel_campaign(&s.creator, &from);
+
+    assert_eq!(s.client.rollover_refund(&donor, &from, &to), 200);
+
+    // 5000 bps of the 200 rolled over = 100 matched.
+    assert_eq!(s.client.apply_matching(&sponsor, &to, &donor, &200), 100);
+}

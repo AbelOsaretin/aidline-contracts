@@ -636,6 +636,26 @@ pub fn set_total_bonded(env: &Env, amount: i128) {
         .set(&DataKey::TotalBonded, &amount);
 }
 
+/// Incremental escrow obligation for `token` (issue #295): the sum of every
+/// campaign's obligation in that token, kept up to date on each inflow and
+/// outflow so `total_obligations` never has to scan campaigns.
+pub fn token_obligation(env: &Env, token: &Address) -> i128 {
+    env.storage()
+        .instance()
+        .get(&DataKey::TokenObligation(token.clone()))
+        .unwrap_or(0)
+}
+
+/// Applies `delta` (which may be negative) to the per-token obligation counter.
+pub fn add_token_obligation(env: &Env, token: &Address, delta: i128) {
+    if delta == 0 {
+        return;
+    }
+    let key = DataKey::TokenObligation(token.clone());
+    let current: i128 = env.storage().instance().get(&key).unwrap_or(0);
+    env.storage().instance().set(&key, &(current + delta));
+}
+
 // ─── Issue #30: Pledge storage ────────────────────────────────────────────────
 
 pub fn next_pledge_id(env: &Env) -> u64 {
