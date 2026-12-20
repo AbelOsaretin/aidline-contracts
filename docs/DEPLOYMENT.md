@@ -4,7 +4,7 @@ How to build and deploy the Aidline contract. Everything here targets **testnet*
 
 ## Prerequisites
 
-- Rust with the `wasm32v1-none` target: `rustup target add wasm32v1-none`
+- Rust, pinned to the version in [`rust-toolchain.toml`](../rust-toolchain.toml) (rustup installs it automatically), with the `wasm32v1-none` target: `rustup target add wasm32v1-none`
 - The [Stellar CLI](https://developers.stellar.org/docs/tools/cli) (CI uses version 28.1.0)
 - A funded testnet identity:
 
@@ -44,7 +44,7 @@ stellar: stellar <version> (<commit>)
 
 The script builds with `--locked` into a fresh target directory, with incremental compilation off, a fixed `SOURCE_DATE_EPOCH` and the checkout and cargo paths remapped, then runs `stellar contract optimize`. The hash is for the optimized file, not the raw `cargo build` output that `make build` leaves in `target/`.
 
-**What has to match.** The hash only reproduces on the same `rustc`, `cargo` and Stellar CLI versions, and from the same `Cargo.lock`. CI uses the floating `stable` Rust channel and Stellar CLI 28.1.0, so record the `rustc` and `stellar` lines from the report next to the hash in every release note, and install exactly those versions to verify it.
+**What has to match.** The hash only reproduces on the same `rustc`, `cargo` and Stellar CLI versions, and from the same `Cargo.lock`. CI and local builds both use the toolchain pinned in `rust-toolchain.toml` and Stellar CLI 28.1.0, so record the `rustc` and `stellar` lines from the report next to the hash in every release note, and install exactly those versions to verify it.
 
 **Verifying a release.**
 

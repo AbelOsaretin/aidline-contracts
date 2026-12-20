@@ -73,7 +73,7 @@ Error codes are documented in the [Error Code Reference](docs/ERRORS.md) and def
 
 ### Prerequisites
 
-- [Rust](https://www.rust-lang.org/tools/install) (stable) with the `wasm32v1-none` target
+- [Rust](https://www.rust-lang.org/tools/install), pinned to the version in [`rust-toolchain.toml`](rust-toolchain.toml), with the `wasm32v1-none` target
   ```sh
   rustup target add wasm32v1-none
   ```
