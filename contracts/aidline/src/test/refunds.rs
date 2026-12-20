@@ -370,7 +370,10 @@ fn sweep_dust_requires_admin_and_rejects_self_recipient() {
     let treasury = Address::generate(&s.env);
 
     // Non-admin invocation fails authorization.
-    let res = s.client.mock_auths(&[]).try_sweep_dust(&s.token.address, &treasury);
+    let res = s
+        .client
+        .mock_auths(&[])
+        .try_sweep_dust(&s.token.address, &treasury);
     assert_eq!(res.unwrap_err(), Err(InvokeError::Abort));
 
     // Contract address cannot be the sweep recipient.

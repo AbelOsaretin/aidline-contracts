@@ -117,7 +117,8 @@ fn rollover_credits_unmatched_donation_so_target_funds_can_be_matched() {
     let sponsor = s.donor(1_000_000);
     let donor = s.donor(200);
 
-    s.client.deposit_sponsor_pool(&sponsor, &to, &5_000, &1_000_000);
+    s.client
+        .deposit_sponsor_pool(&sponsor, &to, &5_000, &1_000_000);
     s.client.donate(&donor, &from, &200);
     s.client.cancel_campaign(&s.creator, &from);
 
