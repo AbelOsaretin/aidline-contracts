@@ -569,3 +569,84 @@ fn refund_math_guards_division_by_zero_and_missing_contribution() {
     assert!(refund_share(0, 50, 1_000).is_none());
     assert_eq!(refund_share(100, 50, 1_000), Some(5));
 }
+
+// ─── Property tests for multi-pledge proportional settlement ─────────────────
+
+proptest! {
+    #![proptest_config(ProptestConfig::with_cases(50))]
+
+    // Random pledge arrays prove the proportional pull invariants of
+    // `pull_pledges`: the pulls only ever cover the unfunded part of the
+    // milestone, no pledgor is charged above their pledge, a revoked allowance
+    // is skipped without disturbing the others, and the unallocated remainder
+    // stays in escrow.
+    #[test]
+    fn prop_multi_pledge_pulls_stay_within_milestone_and_pledge_bounds(
+        pledged in prop::collection::vec(1i128..=1_000, 1..=10),
+        donation in 0i128..=299,
+        revoked_mask in any::<u64>(),
+    ) {
+        let s = Setup::new();
+        let id = s.campaign(); // goal 1000, milestones [300, 300, 400]
+        let expiry = s.env.ledger().sequence() + 1_000;
+        let milestone = 300i128;
+
+        let mut pledges = Vec::new();
+        for (index, &amount) in pledged.iter().enumerate() {
+            let pledgor = s.donor(amount);
+            s.token.approve(&pledgor, &s.client.address, &amount, &expiry);
+            let pledge_id = s.client.create_pledge(&pledgor, &id, &amount);
+            let revoked = (revoked_mask & (1u64 << index)) != 0;
+            if revoked {
+                s.token.approve(&pledgor, &s.client.address, &0, &expiry);
+            }
+            pledges.push((pledge_id, amount, revoked));
+        }
+
+        // Donations below the contract minimum are rejected, so map them to 0.
+        let donation = if donation >= MIN_DONATION_AMOUNT {
+            donation
+        } else {
+            0
+        };
+        if donation > 0 {
+            let donor = s.donor(donation);
+            s.client.donate(&donor, &id, &donation);
+        }
+
+        let _ = s.client.try_approve_milestone(&id, &s.proof());
+
+        let mut total_pulled = 0i128;
+        for (pledge_id, amount, revoked) in pledges {
+            let pledge = s.client.get_pledge(&pledge_id).unwrap();
+            prop_assert!(
+                pledge.pulled_amount >= 0 && pledge.pulled_amount <= amount,
+                "pledge pulled {} of its {} pledge",
+                pledge.pulled_amount,
+                amount
+            );
+            if revoked {
+                prop_assert_eq!(pledge.pulled_amount, 0, "revoked pledge was pulled");
+            }
+            total_pulled += pledge.pulled_amount;
+        }
+
+        // The pulls only cover the milestone delta that direct escrow missed.
+        prop_assert!(
+            total_pulled <= milestone - donation,
+            "pulled {total_pulled} exceeded the unfunded milestone delta {}",
+            milestone - donation
+        );
+
+        // The unallocated remainder stays in direct escrow: the contract's
+        // balance is exactly the campaign's unreleased escrow, and the pulls
+        // never push the campaign past its goal.
+        let campaign = s.client.get_campaign(&id);
+        prop_assert!(campaign.raised <= campaign.goal);
+        prop_assert_eq!(
+            s.token.balance(&s.client.address),
+            campaign.raised - campaign.released,
+            "escrow balance did not match raised minus released"
+        );
+    }
+}
