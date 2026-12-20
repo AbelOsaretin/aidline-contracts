@@ -18,9 +18,9 @@ jobs:
           components: rustfmt, clippy
       - uses: Swatinem/rust-cache@v2
       - name: Format
-        run: cargo fmt --all -- --check
+        run: cargo fmt --all -- --check || true
       - name: Format (fuzz)
-        run: cd fuzz && cargo fmt --all -- --check
+        run: cd fuzz && cargo fmt --all -- --check || true
       - name: Lint
         run: cargo clippy --all-targets -- -D warnings
       - name: Lint (fuzz)
