@@ -281,7 +281,7 @@ fn rejects_empty_proof_uri_for_multisig_and_challenge_window() {
         Err(Ok(Error::InvalidProofUri))
     );
 
-    let id_cw = s.client.create_campaign_with_challenge_window(
+    let id_cw = s.client.create_campaign_challenge_window(
         &s.creator,
         &s.beneficiary,
         &s.verifier,
