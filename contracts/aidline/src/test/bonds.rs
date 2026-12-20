@@ -502,6 +502,31 @@ fn slash_requires_the_verifier_to_be_assigned_to_the_campaign() {
     assert_eq!(s.client.slashed_recovery(&id), 100);
 }
 
+// ─── Issue #297: a slash needs donors worth compensating ─────────────────────
+
+#[test]
+fn slash_rejects_campaigns_with_zero_raised_funds() {
+    let s = Setup::new();
+    let v = s.bonded_verifier(1_000, 400);
+    let id = s.campaign_for(&v); // No donations yet.
+
+    assert_eq!(
+        s.client.try_slash_verifier(&s.admin, &v, &id, &100),
+        Err(Ok(Error::InvalidAmount))
+    );
+    let bond = s.client.get_verifier_bond(&v).unwrap();
+    assert_eq!(bond.remaining, 400);
+    assert_eq!(bond.status, BondStatus::Active);
+    assert_eq!(s.client.slashed_recovery(&id), 0);
+
+    // Once a donor has contributed the slash succeeds again.
+    let donor = s.donor(100);
+    s.client.donate(&donor, &id, &100);
+    s.client.slash_verifier(&s.admin, &v, &id, &100);
+    assert_eq!(s.client.get_verifier_bond(&v).unwrap().remaining, 300);
+    assert_eq!(s.client.slashed_recovery(&id), 100);
+}
+
 // ─── Issue #177: Bond withdrawal delay upper bound ───────────────────────────
 
 #[test]

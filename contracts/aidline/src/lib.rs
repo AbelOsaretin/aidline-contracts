@@ -856,7 +856,8 @@ impl Aidline {
     ///
     /// # Errors
     /// - [`Error::Unauthorized`]: caller is not the slasher.
-    /// - [`Error::InvalidAmount`]: `slash_amount` is zero or negative.
+    /// - [`Error::InvalidAmount`]: `slash_amount` is zero or negative, or
+    ///   `campaign_id` has raised no funds (nothing to compensate donors for).
     /// - [`Error::BondNotFound`]: no bond record exists for `verifier`.
     /// - [`Error::BondNotWithdrawable`]: bond has already been withdrawn.
     /// - [`Error::SlashExceedsBond`]: `slash_amount` exceeds remaining bond.
@@ -902,6 +903,9 @@ impl Aidline {
         }
         if !campaign.verifiers.contains(&verifier) {
             return Err(Error::NotVerifier);
+        }
+        if campaign.raised <= 0 {
+            return Err(Error::InvalidAmount);
         }
 
         bond.remaining -= slash_amount;
