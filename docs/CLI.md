@@ -6,7 +6,7 @@ This guide provides copy-and-paste `stellar contract invoke` examples for every 
 
 Before interacting with the contract:
 
-1. Install the [Stellar CLI](https://developers.stellar.org/docs/tools/cli/install-cli) (v25.2+).
+1. Install the [Stellar CLI](https://developers.stellar.org/docs/tools/cli/install-cli) (v28.1.0+).
 2. Configure environment variables for the testnet deployment:
 
 ```sh

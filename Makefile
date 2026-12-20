@@ -8,9 +8,11 @@ test:
 
 fmt:
 	cargo fmt --all
+	cd fuzz && cargo fmt --all
 
 lint:
 	cargo clippy --all-targets -- -D warnings
+	cd fuzz && cargo clippy --all-targets -- -D warnings
 
 clean:
 	cargo clean

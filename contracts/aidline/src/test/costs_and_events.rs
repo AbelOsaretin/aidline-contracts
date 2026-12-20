@@ -749,3 +749,268 @@ fn test_event_topic_schema_consistency() {
         third_admin
     ));
 }
+
+fn assert_addr_scalar_event<T>(
+    env: &Env,
+    contract: &Address,
+    topic0: Symbol,
+    expected_addr: &Address,
+    expected_data: T,
+    msg: &str,
+) where
+    T: TryFromVal<Env, Val> + PartialEq,
+{
+    let events = env.events().all().filter_by_contract(contract);
+    assert!(
+        events.events().iter().any(|ev| {
+            let ContractEventBody::V0(body) = &ev.body;
+            if body.topics.len() != 2 {
+                return false;
+            }
+            let t0 = Symbol::try_from_val(env, &body.topics[0]);
+            let t1 = Address::try_from_val(env, &body.topics[1]);
+            let data = Val::try_from_val(env, &body.data)
+                .ok()
+                .and_then(|v| T::try_from_val(env, &v).ok());
+            t0 == Ok(topic0.clone())
+                && t1 == Ok(expected_addr.clone())
+                && data.as_ref() == Some(&expected_data)
+        }),
+        "{msg}"
+    );
+}
+
+fn assert_event_3<T1, T2, TD>(
+    env: &Env,
+    contract: &Address,
+    topic0: Symbol,
+    expected_t1: &T1,
+    expected_t2: &T2,
+    expected_data: TD,
+    msg: &str,
+) where
+    T1: TryFromVal<Env, Val> + PartialEq,
+    T2: TryFromVal<Env, Val> + PartialEq,
+    TD: TryFromVal<Env, Val> + PartialEq,
+{
+    let events = env.events().all().filter_by_contract(contract);
+    assert!(
+        events.events().iter().any(|ev| {
+            let ContractEventBody::V0(body) = &ev.body;
+            if body.topics.len() != 3 {
+                return false;
+            }
+            let t0 = Symbol::try_from_val(env, &body.topics[0]);
+            let t1 = Val::try_from_val(env, &body.topics[1])
+                .ok()
+                .and_then(|v| T1::try_from_val(env, &v).ok());
+            let t2 = Val::try_from_val(env, &body.topics[2])
+                .ok()
+                .and_then(|v| T2::try_from_val(env, &v).ok());
+            let data = Val::try_from_val(env, &body.data)
+                .ok()
+                .and_then(|v| TD::try_from_val(env, &v).ok());
+            t0 == Ok(topic0.clone())
+                && t1.as_ref() == Some(expected_t1)
+                && t2.as_ref() == Some(expected_t2)
+                && data.as_ref() == Some(&expected_data)
+        }),
+        "{msg}"
+    );
+}
+
+#[test]
+fn test_bond_events_emitted() {
+    let s = Setup::new();
+    let env = &s.env;
+    let contract = &s.client.address;
+
+    s.client.set_bond_requirement(&500);
+    let bonded = s.donor(1_000);
+    s.client.register_with_bond(&bonded, &500);
+    assert_addr_scalar_event(
+        env,
+        contract,
+        symbol_short!("vb_post"),
+        &bonded,
+        500_i128,
+        "expected VerifierBondPosted event with verifier and amount payload",
+    );
+
+    let id = s.campaign();
+    s.client.slash_verifier(&s.admin, &bonded, &id, &100);
+    assert_event_3(
+        env,
+        contract,
+        symbol_short!("vb_slash"),
+        &id,
+        &bonded,
+        100_i128,
+        "expected BondSlashed event with campaign, verifier and slashed amount payload",
+    );
+
+    s.client.deregister_verifier(&bonded, &bonded);
+    assert_addr_scalar_event(
+        env,
+        contract,
+        symbol_short!("vb_dereg"),
+        &bonded,
+        1_000_000_u64,
+        "expected VerifierDeregistered event with deregistered_at timestamp payload",
+    );
+
+    s.client.withdraw_bond(&bonded);
+    assert_addr_scalar_event(
+        env,
+        contract,
+        symbol_short!("vb_withd"),
+        &bonded,
+        400_i128,
+        "expected BondWithdrawn event with remaining bond amount payload",
+    );
+
+    assert_eq!(s.token.balance(&bonded), 900);
+}
+
+#[test]
+fn test_sponsor_events_emitted() {
+    let s = Setup::new();
+    let env = &s.env;
+    let contract = &s.client.address;
+
+    let id = s.client.create_campaign(
+        &s.creator,
+        &s.beneficiary,
+        &s.verifier,
+        &s.token.address,
+        &CampaignKind::Climate,
+        &String::from_str(env, "ipfs://sp-payloads"),
+        &(env.ledger().timestamp() + 30 * DAY),
+        &vec![env, 2_000_000],
+    );
+    let sponsor = s.donor(1_000_000);
+    let donor = s.donor(500_000);
+
+    s.client
+        .deposit_sponsor_pool(&sponsor, &id, &5_000, &1_000_000);
+    assert_event_3(
+        env,
+        contract,
+        symbol_short!("sp_depos"),
+        &id,
+        &sponsor,
+        (1_000_000_i128, 5_000_u32, 1_000_000_i128),
+        "expected SponsorPoolDeposited event with amount, ratio and cap payload",
+    );
+
+    s.client.donate(&donor, &id, &500_000);
+    s.client.apply_matching(&sponsor, &id, &donor, &500_000);
+    assert_event_3(
+        env,
+        contract,
+        symbol_short!("sp_match"),
+        &id,
+        &sponsor,
+        (donor.clone(), 500_000_i128, 250_000_i128),
+        "expected MatchingApplied event with donor, donation and matched payload",
+    );
+
+    s.client.cancel_campaign(&s.creator, &id);
+    s.client.return_sponsor_pool(&sponsor, &id);
+    assert_event_3(
+        env,
+        contract,
+        symbol_short!("sp_ret"),
+        &id,
+        &sponsor,
+        750_000_i128,
+        "expected SponsorPoolReturned event with remaining amount payload",
+    );
+
+    assert_eq!(s.token.balance(&sponsor), 750_000);
+}
+
+#[test]
+fn test_pledge_events_emitted() {
+    let s = Setup::new();
+    let env = &s.env;
+    let contract = &s.client.address;
+
+    let id = s.campaign();
+    let pledgor = s.donor(1_000);
+    let expiry = env.ledger().sequence() + 1_000;
+    s.token.approve(&pledgor, contract, &300, &expiry);
+
+    let pledge_id = s.client.create_pledge(&pledgor, &id, &300);
+    assert_event_3(
+        env,
+        contract,
+        symbol_short!("pl_creat"),
+        &id,
+        &pledgor,
+        (pledge_id, 300_i128),
+        "expected PledgeCreated event with pledge id and pledged amount payload",
+    );
+
+    s.client.approve_milestone(&id, &s.proof());
+    assert_event_3(
+        env,
+        contract,
+        symbol_short!("pl_pull"),
+        &id,
+        &pledgor,
+        (pledge_id, 300_i128),
+        "expected PledgePulled event with pledge id and pulled amount payload",
+    );
+    assert_event_3(
+        env,
+        contract,
+        symbol_short!("pl_settl"),
+        &id,
+        &0u32,
+        300_i128,
+        "expected PledgeSettlement event with milestone index and total pulled payload",
+    );
+
+    let pledgor2 = s.donor(500);
+    s.token.approve(&pledgor2, contract, &200, &expiry);
+    let pledge_id2 = s.client.create_pledge(&pledgor2, &id, &200);
+
+    env.as_contract(contract, || {
+        crate::events::PledgeSkipped {
+            pledge_id,
+            campaign_id: id,
+            donor: pledgor.clone(),
+            reason: crate::SKIP_REASON_NO_ALLOWANCE,
+        }
+        .publish(env);
+        crate::events::PledgeSkipped {
+            pledge_id: pledge_id2,
+            campaign_id: id,
+            donor: pledgor2.clone(),
+            reason: crate::SKIP_REASON_EXHAUSTED,
+        }
+        .publish(env);
+    });
+
+    assert_eq!(crate::SKIP_REASON_NO_ALLOWANCE, 1);
+    assert_eq!(crate::SKIP_REASON_EXHAUSTED, 2);
+    assert_event_3(
+        env,
+        contract,
+        symbol_short!("pl_skip"),
+        &id,
+        &pledgor,
+        (pledge_id, 1u32),
+        "expected PledgeSkipped event with no-allowance reason payload",
+    );
+    assert_event_3(
+        env,
+        contract,
+        symbol_short!("pl_skip"),
+        &id,
+        &pledgor2,
+        (pledge_id2, 2u32),
+        "expected PledgeSkipped event with exhausted reason payload",
+    );
+}

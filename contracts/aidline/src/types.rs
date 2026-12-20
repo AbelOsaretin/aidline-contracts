@@ -379,4 +379,6 @@ pub enum DataKey {
     TotalBonded,
     /// Total tokens already refunded or rolled over from `campaign_id`.
     TotalRefunded(u64),
+    /// Issue #295: incremental per-token escrow obligation counter.
+    TokenObligation(Address),
 }

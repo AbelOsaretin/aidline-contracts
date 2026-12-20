@@ -8,6 +8,29 @@
 # If no token is given, the native XLM asset contract is used.
 set -euo pipefail
 
+MIN_STELLAR_CLI_VERSION=28.1.0
+
+if [[ "${1:-}" == "-h" || "${1:-}" == "--help" ]]; then
+  echo "Usage: ./scripts/deploy-testnet.sh <identity> [token_contract_id]"
+  echo "Requires Stellar CLI v${MIN_STELLAR_CLI_VERSION} or newer."
+  exit 0
+fi
+
+if ! command -v stellar >/dev/null 2>&1; then
+  echo "error: Stellar CLI not found; install v${MIN_STELLAR_CLI_VERSION} or newer" >&2
+  exit 1
+fi
+
+if ! STELLAR_CLI_VERSION=$(stellar --version 2>/dev/null | grep -oE '[0-9]+\.[0-9]+\.[0-9]+' | head -n 1); then
+  echo "error: could not determine Stellar CLI version; install v${MIN_STELLAR_CLI_VERSION} or newer" >&2
+  exit 1
+fi
+
+if [[ "$(printf '%s\n' "$MIN_STELLAR_CLI_VERSION" "$STELLAR_CLI_VERSION" | sort -V | head -n 1)" != "$MIN_STELLAR_CLI_VERSION" ]]; then
+  echo "error: Stellar CLI ${STELLAR_CLI_VERSION} is too old; requires v${MIN_STELLAR_CLI_VERSION} or newer" >&2
+  exit 1
+fi
+
 IDENTITY="${1:?usage: deploy-testnet.sh <identity> [token_contract_id]}"
 NETWORK=testnet
 
