@@ -5,7 +5,7 @@ How to build and deploy the Aidline contract. Everything here targets **testnet*
 ## Prerequisites
 
 - Rust, pinned to the version in [`rust-toolchain.toml`](../rust-toolchain.toml) (rustup installs it automatically), with the `wasm32v1-none` target: `rustup target add wasm32v1-none`
-- The [Stellar CLI](https://developers.stellar.org/docs/tools/cli) (CI uses version 28.1.0)
+- The [Stellar CLI](https://developers.stellar.org/docs/tools/cli) v28.1.0 or newer (CI uses version 28.1.0)
 - A funded testnet identity:
 
   ```sh

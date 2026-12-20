@@ -77,9 +77,9 @@ Error codes are documented in the [Error Code Reference](docs/ERRORS.md) and def
   ```sh
   rustup target add wasm32v1-none
   ```
-- [Stellar CLI](https://developers.stellar.org/docs/tools/cli/install-cli) v25.2 or newer
+- [Stellar CLI](https://developers.stellar.org/docs/tools/cli/install-cli) v28.1.0 or newer
   ```sh
-  cargo install --locked stellar-cli
+  cargo install --locked stellar-cli --version 28.1.0
   ```
 
 ### Build and test
