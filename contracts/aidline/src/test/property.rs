@@ -551,7 +551,8 @@ proptest! {
         let raised = i128::MAX / 4;
         let released = raised / 100 * released_pct as i128;
         let pool = raised - released;
-        prop_assert!(pool >= 0 && pool <= raised);
+        prop_assert!(pool >= 0, "unreleased escrow must be non-negative");
+        prop_assert!(pool <= raised, "unreleased escrow must not exceed raised");
 
         if let Some(refund) = refund_share(contribution, pool, raised) {
             prop_assert!(refund >= 0, "refund must be non-negative");
@@ -620,7 +621,12 @@ proptest! {
         for (pledge_id, amount, revoked) in pledges {
             let pledge = s.client.get_pledge(&pledge_id).unwrap();
             prop_assert!(
-                pledge.pulled_amount >= 0 && pledge.pulled_amount <= amount,
+                pledge.pulled_amount >= 0,
+                "pledge pulled a negative amount: {}",
+                pledge.pulled_amount
+            );
+            prop_assert!(
+                pledge.pulled_amount <= amount,
                 "pledge pulled {} of its {} pledge",
                 pledge.pulled_amount,
                 amount
