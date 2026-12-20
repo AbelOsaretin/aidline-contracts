@@ -1,4 +1,4 @@
-.PHONY: build test fmt lint clean bindings wasm-hash
+.PHONY: build test fmt lint clean bindings wasm-hash hash
 
 WASM := target/wasm32v1-none/release/aidline.wasm
 # Stellar deploy fees and load costs scale with WASM byte size; keep the
@@ -35,6 +35,9 @@ clean:
 
 wasm-hash:
 	./scripts/wasm-hash.sh
+
+hash:
+	sha256sum target/wasm32v1-none/release/aidline.wasm
 
 bindings: build
 	stellar contract bindings typescript --wasm target/wasm32v1-none/release/aidline.wasm --output-dir packages/aidline-bindings --overwrite

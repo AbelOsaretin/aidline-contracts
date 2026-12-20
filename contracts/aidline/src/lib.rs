@@ -169,6 +169,7 @@ impl Aidline {
     /// - [`Error::Unauthorized`]: caller is not the admin or `account` is the
     ///   contract address itself.
     pub fn grant_role(env: Env, role: Role, account: Address) -> Result<(), Error> {
+        Self::ensure_current_schema(&env)?;
         storage::admin(&env)?.require_auth();
         if account == env.current_contract_address() {
             return Err(Error::Unauthorized);
@@ -185,6 +186,7 @@ impl Aidline {
     /// # Errors
     /// - [`Error::Unauthorized`]: caller is not the admin.
     pub fn revoke_role(env: Env, role: Role, account: Address) -> Result<(), Error> {
+        Self::ensure_current_schema(&env)?;
         storage::admin(&env)?.require_auth();
         storage::set_role(&env, role, &account, false);
         RoleRevoked { role, account }.publish(&env);
@@ -206,6 +208,7 @@ impl Aidline {
     ///   [`Role::VerifierManager`] authorization, or `verifier` is the
     ///   contract address itself.
     pub fn add_verifier(env: Env, caller: Address, verifier: Address) -> Result<(), Error> {
+        Self::ensure_current_schema(&env)?;
         caller.require_auth();
         Self::require_role(&env, &caller, Role::VerifierManager)?;
         storage::bump_instance(&env);
@@ -236,6 +239,7 @@ impl Aidline {
     /// - [`Error::Unauthorized`]: `caller` lacks admin or
     ///   [`Role::VerifierManager`] authorization.
     pub fn remove_verifier(env: Env, caller: Address, verifier: Address) -> Result<(), Error> {
+        Self::ensure_current_schema(&env)?;
         caller.require_auth();
         Self::require_role(&env, &caller, Role::VerifierManager)?;
         storage::bump_instance(&env);
@@ -277,6 +281,7 @@ impl Aidline {
         verifier: Address,
         profile_uri: String,
     ) -> Result<(), Error> {
+        Self::ensure_current_schema(&env)?;
         storage::admin(&env)?.require_auth();
         storage::bump_instance(&env);
 
@@ -497,6 +502,7 @@ impl Aidline {
     /// - [`Error::Unauthorized`]: caller is not the admin.
     /// - [`Error::InvalidAmount`]: `fee_bps` exceeds 200 basis points.
     pub fn set_platform_fee(env: Env, fee_bps: u32) -> Result<(), Error> {
+        Self::ensure_current_schema(&env)?;
         storage::admin(&env)?.require_auth();
         storage::bump_instance(&env);
         if fee_bps > MAX_PLATFORM_FEE_BPS {
@@ -513,11 +519,13 @@ impl Aidline {
     ///
     /// # Errors
     /// - [`Error::Unauthorized`]: caller is not the admin.
-    pub fn set_treasury(env: Env, treasury: Address) {
+    pub fn set_treasury(env: Env, treasury: Address) -> Result<(), Error> {
+        Self::ensure_current_schema(&env)?;
         Self::load_admin(&env).require_auth();
         storage::bump_instance(&env);
         storage::set_treasury(&env, &treasury);
         TreasuryUpdated { treasury }.publish(&env);
+        Ok(())
     }
 
     /// Sweeps surplus contract token balance (such as rounding dust left over
@@ -535,6 +543,8 @@ impl Aidline {
     ///   contract address itself.
     /// - [`Error::TokenTransferFailed`]: transferring the surplus dust to `to`
     ///   failed.
+    pub fn sweep_dust(env: Env, to: Address) -> Result<i128, Error> {
+        Self::ensure_current_schema(&env)?;
     pub fn sweep_dust(env: Env, token: Address, to: Address) -> Result<i128, Error> {
         storage::admin(&env)?.require_auth();
         storage::bump_instance(&env);
@@ -565,7 +575,8 @@ impl Aidline {
     /// Adds `token` to the list of allowed campaign tokens.
     ///
     /// Only the admin may call this. Emits [`TokenAllowlistUpdated`].
-    pub fn add_allowed_token(env: Env, token: Address) {
+    pub fn add_allowed_token(env: Env, token: Address) -> Result<(), Error> {
+        Self::ensure_current_schema(&env)?;
         Self::load_admin(&env).require_auth();
         storage::bump_instance(&env);
         storage::set_token_allowed(&env, &token, true);
@@ -574,12 +585,14 @@ impl Aidline {
             allowed: true,
         }
         .publish(&env);
+        Ok(())
     }
 
     /// Removes `token` from the list of allowed campaign tokens.
     ///
     /// Only the admin may call this. Emits [`TokenAllowlistUpdated`].
-    pub fn remove_allowed_token(env: Env, token: Address) {
+    pub fn remove_allowed_token(env: Env, token: Address) -> Result<(), Error> {
+        Self::ensure_current_schema(&env)?;
         Self::load_admin(&env).require_auth();
         storage::bump_instance(&env);
         storage::set_token_allowed(&env, &token, false);
@@ -588,6 +601,7 @@ impl Aidline {
             allowed: false,
         }
         .publish(&env);
+        Ok(())
     }
 
     /// Returns `true` if `token` is currently on the allowlist for new campaigns.
@@ -607,6 +621,7 @@ impl Aidline {
     /// - [`Error::Unauthorized`]: caller is not the admin.
     /// - [`Error::InvalidAmount`]: `amount` is negative.
     pub fn set_bond_requirement(env: Env, amount: i128) -> Result<(), Error> {
+        Self::ensure_current_schema(&env)?;
         storage::admin(&env)?.require_auth();
         storage::bump_instance(&env);
         Self::set_bond_requirement_impl(&env, amount)
@@ -637,6 +652,7 @@ impl Aidline {
     /// - [`Error::Unauthorized`]: caller is not the admin.
     /// - [`Error::InvalidAmount`]: `delay` exceeds [`MAX_BOND_WITHDRAW_DELAY`].
     pub fn set_bond_withdraw_delay(env: Env, delay: u64) -> Result<(), Error> {
+        Self::ensure_current_schema(&env)?;
         storage::admin(&env)?.require_auth();
         storage::bump_instance(&env);
         Self::set_bond_withdraw_delay_impl(&env, delay)
@@ -747,6 +763,7 @@ impl Aidline {
     /// - [`Error::Unauthorized`]: `caller` is neither `verifier` nor the admin.
     /// - [`Error::NotVerifier`]: `verifier` is not currently registered.
     pub fn deregister_verifier(env: Env, caller: Address, verifier: Address) -> Result<(), Error> {
+        Self::ensure_current_schema(&env)?;
         caller.require_auth();
         if caller != verifier && Self::require_role(&env, &caller, Role::VerifierManager).is_err() {
             return Err(Error::Unauthorized);
@@ -791,6 +808,7 @@ impl Aidline {
     /// - [`Error::TokenTransferFailed`]: transferring the bond back to
     ///   `verifier` failed (e.g. asset contract freeze or transfer limit).
     pub fn withdraw_bond(env: Env, verifier: Address) -> Result<i128, Error> {
+        Self::ensure_current_schema(&env)?;
         verifier.require_auth();
         storage::bump_instance(&env);
 
@@ -854,12 +872,14 @@ impl Aidline {
     ///
     /// # Errors
     /// - [`Error::Unauthorized`]: caller is not the slasher.
-    /// - [`Error::InvalidAmount`]: `slash_amount` is zero or negative.
+    /// - [`Error::InvalidAmount`]: `slash_amount` is zero or negative, or
+    ///   `campaign_id` has raised no funds (nothing to compensate donors for).
     /// - [`Error::BondNotFound`]: no bond record exists for `verifier`.
     /// - [`Error::BondNotWithdrawable`]: bond has already been withdrawn.
     /// - [`Error::SlashExceedsBond`]: `slash_amount` exceeds remaining bond.
     /// - [`Error::CampaignNotFound`]: no campaign with `campaign_id` exists.
     /// - [`Error::CampaignNotActive`]: campaign is completed.
+    /// - [`Error::NotVerifier`]: `verifier` is not assigned to `campaign_id`.
     pub fn slash_verifier(
         env: Env,
         caller: Address,
@@ -867,6 +887,7 @@ impl Aidline {
         campaign_id: u64,
         slash_amount: i128,
     ) -> Result<(), Error> {
+        Self::ensure_current_schema(&env)?;
         caller.require_auth();
         if caller != storage::slasher(&env)? && !storage::has_role(&env, Role::Slasher, &caller) {
             return Err(Error::Unauthorized);
@@ -896,6 +917,12 @@ impl Aidline {
         let campaign = storage::campaign(&env, campaign_id)?;
         if campaign.status == CampaignStatus::Completed {
             return Err(Error::CampaignNotActive);
+        }
+        if !campaign.verifiers.contains(&verifier) {
+            return Err(Error::NotVerifier);
+        }
+        if campaign.raised <= 0 {
+            return Err(Error::InvalidAmount);
         }
 
         let obligation_before = Self::campaign_obligation(&env, &campaign);
@@ -935,12 +962,14 @@ impl Aidline {
     ///
     /// # Errors
     /// - [`Error::Unauthorized`]: caller is not the admin.
-    pub fn set_slasher(env: Env, slasher: Address) {
+    pub fn set_slasher(env: Env, slasher: Address) -> Result<(), Error> {
+        Self::ensure_current_schema(&env)?;
         Self::load_admin(&env).require_auth();
         let old = Self::load_slasher(&env);
         storage::set_slasher(&env, &slasher);
         storage::bump_instance(&env);
         SlasherChanged { old, new: slasher }.publish(&env);
+        Ok(())
     }
 
     /// Returns the address that may slash verifier bonds.
@@ -1577,6 +1606,7 @@ impl Aidline {
     /// - [`Error::AlreadyChallenged`]: this donor already voted on this proposal.
     /// - [`Error::NothingToRefund`]: the caller is neither the admin nor a donor.
     pub fn block_milestone(env: Env, caller: Address, campaign_id: u64) -> Result<bool, Error> {
+        Self::ensure_current_schema(&env)?;
         caller.require_auth();
         let campaign = storage::campaign(&env, campaign_id)?;
         let mut pending = storage::pending_approval(&env, campaign_id).ok_or(Error::NoProposal)?;
@@ -1607,6 +1637,12 @@ impl Aidline {
         if blocked {
             storage::remove_pending_approval(&env, campaign_id);
             storage::save_milestone_approvals(&env, campaign_id, pending.index, &Vec::new(&env));
+            storage::save_milestone_approval_proofs(
+                &env,
+                campaign_id,
+                pending.index,
+                &Vec::new(&env),
+            );
             MilestoneBlocked {
                 campaign_id,
                 index: pending.index,
@@ -2055,6 +2091,7 @@ impl Aidline {
         sponsor: Address,
         campaign_id: u64,
     ) -> Result<i128, Error> {
+        Self::ensure_current_schema(&env)?;
         sponsor.require_auth();
 
         let mut pool =
@@ -2227,6 +2264,7 @@ impl Aidline {
     /// - [`Error::TokenTransferFailed`]: transferring vested tokens to the
     ///   beneficiary failed (e.g. asset contract restrictions).
     pub fn claim_streamed(env: Env, campaign_id: u64) -> Result<i128, Error> {
+        Self::ensure_current_schema(&env)?;
         let campaign = storage::campaign(&env, campaign_id)?;
         campaign.beneficiary.require_auth();
         let obligation_before = Self::campaign_obligation(&env, &campaign);
@@ -2270,6 +2308,7 @@ impl Aidline {
     /// - [`Error::AlreadyVoted`]: this donor already has a vote on the campaign.
     /// - [`Error::NothingToRefund`]: the donor has no contribution to weigh.
     pub fn vote_cancel(env: Env, donor: Address, campaign_id: u64) -> Result<bool, Error> {
+        Self::ensure_current_schema(&env)?;
         donor.require_auth();
         let mut campaign = storage::campaign(&env, campaign_id)?;
         if campaign.status != CampaignStatus::Active {
@@ -2304,6 +2343,7 @@ impl Aidline {
     /// - [`Error::CampaignNotFound`] / [`Error::CampaignNotActive`]
     /// - [`Error::NoVote`]: the donor has no vote on this campaign.
     pub fn withdraw_cancel_vote(env: Env, donor: Address, campaign_id: u64) -> Result<(), Error> {
+        Self::ensure_current_schema(&env)?;
         donor.require_auth();
         let campaign = storage::campaign(&env, campaign_id)?;
         if campaign.status != CampaignStatus::Active {
@@ -2336,6 +2376,7 @@ impl Aidline {
     /// - [`Error::NotStalled`]: the stall period has not passed.
     /// - [`Error::VoteThresholdNotReached`]: the votes are below the threshold.
     pub fn execute_vote_cancel(env: Env, campaign_id: u64) -> Result<(), Error> {
+        Self::ensure_current_schema(&env)?;
         let mut campaign = storage::campaign(&env, campaign_id)?;
         if campaign.status != CampaignStatus::Active {
             return Err(Error::CampaignNotActive);
@@ -2358,6 +2399,7 @@ impl Aidline {
     /// - [`Error::Unauthorized`]: caller is not the donor of the pledge.
     /// - [`Error::PledgeAlreadyCancelled`]: the pledge has already been cancelled or is inactive.
     pub fn cancel_pledge(env: Env, donor: Address, pledge_id: u64) -> Result<(), Error> {
+        Self::ensure_current_schema(&env)?;
         donor.require_auth();
         storage::bump_instance(&env);
 
@@ -2806,6 +2848,7 @@ impl Aidline {
     /// - [`Error::Unauthorized`]: caller is neither the creator nor the admin.
     /// - [`Error::CampaignNotActive`]: campaign is not in `Active` status.
     pub fn cancel_campaign(env: Env, caller: Address, campaign_id: u64) -> Result<(), Error> {
+        Self::ensure_current_schema(&env)?;
         caller.require_auth();
         let mut campaign = storage::campaign(&env, campaign_id)?;
         if caller != campaign.creator && Self::require_role(&env, &caller, Role::Admin).is_err() {
@@ -2835,6 +2878,7 @@ impl Aidline {
         campaign_id: u64,
         reason_uri: String,
     ) -> Result<(), Error> {
+        Self::ensure_current_schema(&env)?;
         if reason_uri.len() > MAX_URI_LENGTH {
             return Err(Error::UriTooLong);
         }
@@ -3054,6 +3098,7 @@ impl Aidline {
         from_campaign: u64,
         to_campaign: u64,
     ) -> Result<i128, Error> {
+        Self::ensure_current_schema(&env)?;
         donor.require_auth();
         if storage::is_paused(&env) {
             return Err(Error::Paused);
@@ -3127,6 +3172,7 @@ impl Aidline {
         campaign_id: u64,
         new_verifier: Address,
     ) -> Result<(), Error> {
+        Self::ensure_current_schema(&env)?;
         storage::admin(&env)?.require_auth();
         Self::reassign_verifier_impl(env, campaign_id, new_verifier)
     }
@@ -3190,7 +3236,8 @@ impl Aidline {
     /// slasher. The action can be executed by anyone once
     /// [`TIMELOCK_DELAY`] seconds have passed, and stays executable for
     /// [`TIMELOCK_GRACE_PERIOD`] seconds after that. Emits [`ActionQueued`].
-    pub fn queue_action(env: Env, action: TimelockedAction) -> u64 {
+    pub fn queue_action(env: Env, action: TimelockedAction) -> Result<u64, Error> {
+        Self::ensure_current_schema(&env)?;
         // Slashing belongs to the slasher (#111), so queueing a slash needs the
         // slasher too, or the timelock would let the admin bypass the role.
         match &action {
@@ -3201,7 +3248,7 @@ impl Aidline {
         let eta = env.ledger().timestamp() + TIMELOCK_DELAY;
         storage::save_queued_action(&env, action_id, &QueuedAction { action, eta });
         ActionQueued { action_id, eta }.publish(&env);
-        action_id
+        Ok(action_id)
     }
 
     /// Cancels a queued action before it is executed.
@@ -3211,6 +3258,7 @@ impl Aidline {
     /// # Errors
     /// - [`Error::ActionNotFound`]: no queued action with `action_id` exists.
     pub fn cancel_action(env: Env, action_id: u64) -> Result<(), Error> {
+        Self::ensure_current_schema(&env)?;
         storage::admin(&env)?.require_auth();
         storage::queued_action(&env, action_id).ok_or(Error::ActionNotFound)?;
         storage::remove_queued_action(&env, action_id);
@@ -3228,6 +3276,7 @@ impl Aidline {
     /// - [`Error::TimelockNotReady`]: the delay has not elapsed yet.
     /// - [`Error::ActionExpired`]: the grace period has passed.
     pub fn execute_action(env: Env, action_id: u64) -> Result<(), Error> {
+        Self::ensure_current_schema(&env)?;
         let queued = storage::queued_action(&env, action_id).ok_or(Error::ActionNotFound)?;
         let now = env.ledger().timestamp();
         if now < queued.eta {

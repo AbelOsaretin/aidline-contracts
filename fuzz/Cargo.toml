@@ -14,6 +14,12 @@ path = "fuzz_targets/fuzz_contract.rs"
 test = false
 doc = false
 
+[[bin]]
+name = "fuzz_matching_math"
+path = "fuzz_targets/fuzz_matching_math.rs"
+test = false
+doc = false
+
 [dependencies]
 # libfuzzer-sys provides the fuzzer entry point macro.
 libfuzzer-sys = "0.4"

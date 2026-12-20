@@ -11,27 +11,28 @@ Where the Aidline contract is heading. GitHub is the source of truth for status:
 - Pledges that fund future milestones on approval
 - Verifier reassignment on live campaigns
 - Per milestone due dates
-- Fuzz target running in CI
-
-## Now: close known gaps
-
+- Multisig verification, with m of n verifiers per milestone
+- Stretch milestones that let donations pass the base goal
+- Per campaign token with an admin managed allowlist
 - Reject campaigns where the verifier is also the beneficiary
 - Limit the length of metadata and proof URIs
 - Read only views such as `is_refundable` and a contract version
 - Document every contract call with Stellar CLI examples
+- Fuzz target running in CI
+
+## Now: close known gaps
+
 - Regenerate the resource cost table
 
 ## Next: stronger trust model
 
-- Multisig verification, with m of n verifiers per milestone
 - Admin and slash authority held by a multisig or DAO
 - A keeper or documented process to extend TTLs on long campaigns
-- Overfunding and stretch goals
+- Overfunding a campaign beyond its goal
 
 ## Later
 
-- Multi token campaigns
-- Enumeration of sponsor pools and pledges through the indexer
+- Enumeration of historical and inactive pledges through the indexer
 - Upgrade and migration plan
 
 ## Before mainnet

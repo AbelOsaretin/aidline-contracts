@@ -68,6 +68,7 @@ stellar keys generate sponsor1 --network testnet --fund
   - [get_verifier_campaign_count](#get_verifier_campaign_count)
   - [admin](#admin)
   - [token](#token)
+  - [version](#version)
   - [get_verifier_bond](#get_verifier_bond)
   - [bond_requirement](#bond_requirement)
   - [bond_withdraw_delay](#bond_withdraw_delay)
@@ -198,15 +199,14 @@ stellar contract invoke \
 
 ### `emergency_fast_track`
 
-For `Emergency` campaigns, allows the creator to withdraw an immediate advance (up to 20% of goal, bounded by current escrow) to respond rapidly to crises.
+For `Emergency` campaigns, allows the campaign's assigned verifier to release an immediate advance to the beneficiary (up to 20% of goal, bounded by milestone 0 and by current escrow) to respond rapidly to crises.
 
 ```sh
 stellar contract invoke \
   --id $AIDLINE_CONTRACT_ID \
-  --source deployer \
+  --source verifier1 \
   --network testnet \
   -- emergency_fast_track \
-  --creator $(stellar keys address deployer) \
   --campaign_id 0
 ```
 
@@ -401,7 +401,7 @@ stellar contract invoke \
   -- create_pledge \
   --donor $(stellar keys address donor1) \
   --campaign_id 0 \
-  --max_amount 2000000000
+  --pledged_amount 2000000000
 ```
 
 ---

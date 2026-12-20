@@ -67,7 +67,9 @@ fn slasher_can_slash_but_cannot_change_admin_and_revoke_blocks_slashing() {
     let slasher = Address::generate(&s.env);
     let stranger = Address::generate(&s.env);
     let v = s.bonded_verifier(1_000, 400);
-    let id = s.campaign();
+    let id = s.campaign_for(&v);
+    let donor = s.donor(100);
+    s.client.donate(&donor, &id, &100);
 
     // Non-slasher attempting slash_verifier gets Unauthorized
     assert_eq!(

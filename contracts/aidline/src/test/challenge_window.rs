@@ -198,3 +198,25 @@ fn the_window_has_a_maximum() {
         Err(Ok(Error::InvalidChallengeWindow))
     );
 }
+
+// ─── Issue #299: a blocked proposal leaves no stale proof URIs ───────────────
+
+#[test]
+fn blocking_clears_the_proof_uris_so_a_reproposal_starts_clean() {
+    let s = Setup::new();
+    let id = funded(&s, WINDOW);
+    let bad = String::from_str(&s.env, "ipfs://bad-proof");
+
+    s.client.propose_milestone_approval(&id, &s.verifier, &bad);
+    assert_eq!(s.client.get_milestone_approval_proofs(&id, &0).len(), 1);
+
+    assert!(s.client.block_milestone(&s.admin, &id));
+    assert!(s.client.get_milestone_approval_proofs(&id, &0).is_empty());
+
+    // The re-proposal records only the new proof URI.
+    let good = String::from_str(&s.env, "ipfs://good-proof");
+    s.client.propose_milestone_approval(&id, &s.verifier, &good);
+    let proofs = s.client.get_milestone_approval_proofs(&id, &0);
+    assert_eq!(proofs.len(), 1);
+    assert_eq!(proofs.get(0).unwrap(), good);
+}

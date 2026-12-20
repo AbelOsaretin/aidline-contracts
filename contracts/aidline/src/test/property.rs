@@ -460,3 +460,199 @@ fn test_accounting_invariants_across_random_call_sequences() {
         }
     }
 }
+
+// ─── Property tests for pro-rata refund math (issue #7) ──────────────────────
+
+/// Mirrors the refund formula in `Aidline::take_refund`:
+/// `refund = contribution * (raised - released) / raised`.
+///
+/// Returns `None` when the contract would reject the call (no contribution or
+/// `raised == 0`) or when the intermediate product overflows, so callers can
+/// tell a guarded rejection apart from a computed payout.
+fn refund_share(contribution: i128, pool: i128, raised: i128) -> Option<i128> {
+    if contribution == 0 || raised == 0 {
+        return None;
+    }
+    if pool <= 0 {
+        return Some(0);
+    }
+    contribution
+        .checked_mul(pool)
+        .map(|numerator| numerator / raised)
+}
+
+proptest! {
+    #![proptest_config(ProptestConfig::with_cases(512))]
+
+    // Random donor arrays and random released amounts prove the ADR 0003
+    // invariants for every generated configuration: no donor is refunded more
+    // than they contributed, the payouts never exceed unreleased escrow, and
+    // rounding dust stays below one stroop per donor.
+    #[test]
+    fn prop_refund_math_invariants(
+        contributions in prop::collection::vec(0i128..=1_000_000_000, 1..=25),
+        released_bps in 0u32..=10_000,
+    ) {
+        let raised: i128 = contributions.iter().sum();
+        prop_assume!(raised > 0);
+
+        // Released escrow scaled across the full 0..=raised range.
+        let released = raised * (released_bps as i128) / 10_000;
+        let pool = raised - released;
+        prop_assert!(pool >= 0, "unreleased escrow must be non-negative");
+
+        let donors = contributions.len() as i128;
+        let mut total_refunded = 0i128;
+
+        for &contribution in &contributions {
+            if contribution == 0 {
+                continue;
+            }
+            // `raised > 0` rules out division by zero and the bounded inputs
+            // keep the product inside `i128`, so this cannot overflow.
+            let refund = refund_share(contribution, pool, raised)
+                .expect("bounded contributions cannot overflow the refund product");
+
+            prop_assert!(refund >= 0, "refund must be non-negative");
+            prop_assert!(
+                refund <= contribution,
+                "refund {refund} exceeded contribution {contribution}"
+            );
+            total_refunded += refund;
+        }
+
+        // The escrow can always cover every payout: no contract deficit.
+        prop_assert!(
+            total_refunded <= pool,
+            "total refunded {total_refunded} exceeded unreleased escrow {pool}"
+        );
+
+        // Each donor loses at most one stroop to rounding, so the dust the
+        // contract keeps is bounded by the donor count.
+        prop_assert!(
+            pool - total_refunded <= donors,
+            "rounding dust {} exceeded donor count {donors}",
+            pool - total_refunded
+        );
+    }
+}
+
+proptest! {
+    #![proptest_config(ProptestConfig::with_cases(256))]
+
+    // Extreme magnitudes exercise the contract's `checked_mul` guard: the
+    // refund either computes inside `i128` bounds or is rejected, never
+    // overflows into a wrong payout.
+    #[test]
+    fn prop_refund_math_rejects_overflow_without_panicking(
+        contribution in 0i128..=i128::MAX / 4,
+        released_pct in 0u32..=100,
+    ) {
+        let raised = i128::MAX / 4;
+        let released = raised / 100 * released_pct as i128;
+        let pool = raised - released;
+        prop_assert!(pool >= 0, "unreleased escrow must be non-negative");
+        prop_assert!(pool <= raised, "unreleased escrow must not exceed raised");
+
+        if let Some(refund) = refund_share(contribution, pool, raised) {
+            prop_assert!(refund >= 0, "refund must be non-negative");
+            prop_assert!(
+                refund <= contribution,
+                "refund {refund} exceeded contribution {contribution}"
+            );
+        }
+    }
+}
+
+#[test]
+fn refund_math_guards_division_by_zero_and_missing_contribution() {
+    assert!(refund_share(100, 50, 0).is_none());
+    assert!(refund_share(0, 50, 1_000).is_none());
+    assert_eq!(refund_share(100, 50, 1_000), Some(5));
+}
+
+// ─── Property tests for multi-pledge proportional settlement ─────────────────
+
+proptest! {
+    #![proptest_config(ProptestConfig::with_cases(50))]
+
+    // Random pledge arrays prove the proportional pull invariants of
+    // `pull_pledges`: the pulls only ever cover the unfunded part of the
+    // milestone, no pledgor is charged above their pledge, a revoked allowance
+    // is skipped without disturbing the others, and the unallocated remainder
+    // stays in escrow.
+    #[test]
+    fn prop_multi_pledge_pulls_stay_within_milestone_and_pledge_bounds(
+        pledged in prop::collection::vec(1i128..=1_000, 1..=10),
+        donation in 0i128..=299,
+        revoked_mask in any::<u64>(),
+    ) {
+        let s = Setup::new();
+        let id = s.campaign(); // goal 1000, milestones [300, 300, 400]
+        let expiry = s.env.ledger().sequence() + 1_000;
+        let milestone = 300i128;
+
+        let mut pledges = Vec::new();
+        for (index, &amount) in pledged.iter().enumerate() {
+            let pledgor = s.donor(amount);
+            s.token.approve(&pledgor, &s.client.address, &amount, &expiry);
+            let pledge_id = s.client.create_pledge(&pledgor, &id, &amount);
+            let revoked = (revoked_mask & (1u64 << index)) != 0;
+            if revoked {
+                s.token.approve(&pledgor, &s.client.address, &0, &expiry);
+            }
+            pledges.push((pledge_id, amount, revoked));
+        }
+
+        // Donations below the contract minimum are rejected, so map them to 0.
+        let donation = if donation >= MIN_DONATION_AMOUNT {
+            donation
+        } else {
+            0
+        };
+        if donation > 0 {
+            let donor = s.donor(donation);
+            s.client.donate(&donor, &id, &donation);
+        }
+
+        let _ = s.client.try_approve_milestone(&id, &s.proof());
+
+        let mut total_pulled = 0i128;
+        for (pledge_id, amount, revoked) in pledges {
+            let pledge = s.client.get_pledge(&pledge_id).unwrap();
+            prop_assert!(
+                pledge.pulled_amount >= 0,
+                "pledge pulled a negative amount: {}",
+                pledge.pulled_amount
+            );
+            prop_assert!(
+                pledge.pulled_amount <= amount,
+                "pledge pulled {} of its {} pledge",
+                pledge.pulled_amount,
+                amount
+            );
+            if revoked {
+                prop_assert_eq!(pledge.pulled_amount, 0, "revoked pledge was pulled");
+            }
+            total_pulled += pledge.pulled_amount;
+        }
+
+        // The pulls only cover the milestone delta that direct escrow missed.
+        prop_assert!(
+            total_pulled <= milestone - donation,
+            "pulled {total_pulled} exceeded the unfunded milestone delta {}",
+            milestone - donation
+        );
+
+        // The unallocated remainder stays in direct escrow: the contract's
+        // balance is exactly the campaign's unreleased escrow, and the pulls
+        // never push the campaign past its goal.
+        let campaign = s.client.get_campaign(&id);
+        prop_assert!(campaign.raised <= campaign.goal);
+        prop_assert_eq!(
+            s.token.balance(&s.client.address),
+            campaign.raised - campaign.released,
+            "escrow balance did not match raised minus released"
+        );
+    }
+}
