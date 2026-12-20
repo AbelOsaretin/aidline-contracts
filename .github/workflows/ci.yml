@@ -30,6 +30,30 @@ jobs:
           stellar --version
       - name: Build WASM
         run: stellar contract build
+      - name: Record WASM hash
+        run: |
+          WASM=target/wasm32v1-none/release/aidline.wasm
+          if [ ! -f "$WASM" ]; then
+            echo "::error::Compiled WASM not found at $WASM"
+            exit 1
+          fi
+          sha256sum "$WASM" | tee aidline.wasm.sha256
+          {
+            echo "## WASM build hash"
+            echo
+            echo '```text'
+            cat aidline.wasm.sha256
+            echo "size: $(stat -c %s "$WASM") bytes"
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+      - name: Upload WASM build artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: aidline-wasm
+          path: |
+            target/wasm32v1-none/release/aidline.wasm
+            aidline.wasm.sha256
+          if-no-files-found: error
       - name: Generate TypeScript bindings
         run: |
           stellar contract bindings typescript \

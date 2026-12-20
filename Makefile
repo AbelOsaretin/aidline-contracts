@@ -1,4 +1,4 @@
-.PHONY: build test fmt lint clean bindings wasm-hash
+.PHONY: build test fmt lint clean bindings wasm-hash hash
 
 build:
 	stellar contract build
@@ -17,6 +17,9 @@ clean:
 
 wasm-hash:
 	./scripts/wasm-hash.sh
+
+hash:
+	sha256sum target/wasm32v1-none/release/aidline.wasm
 
 bindings: build
 	stellar contract bindings typescript --wasm target/wasm32v1-none/release/aidline.wasm --output-dir packages/aidline-bindings --overwrite

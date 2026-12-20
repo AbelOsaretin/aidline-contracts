@@ -28,10 +28,11 @@ These are the same checks CI runs.
 Mainnet needs a recorded WASM hash, and a reviewer needs a way to check that a build matches it.
 
 ```sh
-make wasm-hash
+make hash      # sha256 of the WASM `make build` produced, the same value CI records
+make wasm-hash # reproducible build plus hash report for a release note
 ```
 
-prints a report you can paste into a release note:
+`make wasm-hash` prints a report you can paste into a release note:
 
 ```text
 wasm:    aidline.optimized.wasm
