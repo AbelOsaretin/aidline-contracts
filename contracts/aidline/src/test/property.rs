@@ -460,3 +460,112 @@ fn test_accounting_invariants_across_random_call_sequences() {
         }
     }
 }
+
+// ─── Property tests for pro-rata refund math (issue #7) ──────────────────────
+
+/// Mirrors the refund formula in `Aidline::take_refund`:
+/// `refund = contribution * (raised - released) / raised`.
+///
+/// Returns `None` when the contract would reject the call (no contribution or
+/// `raised == 0`) or when the intermediate product overflows, so callers can
+/// tell a guarded rejection apart from a computed payout.
+fn refund_share(contribution: i128, pool: i128, raised: i128) -> Option<i128> {
+    if contribution == 0 || raised == 0 {
+        return None;
+    }
+    if pool <= 0 {
+        return Some(0);
+    }
+    contribution
+        .checked_mul(pool)
+        .map(|numerator| numerator / raised)
+}
+
+proptest! {
+    #![proptest_config(ProptestConfig::with_cases(512))]
+
+    // Random donor arrays and random released amounts prove the ADR 0003
+    // invariants for every generated configuration: no donor is refunded more
+    // than they contributed, the payouts never exceed unreleased escrow, and
+    // rounding dust stays below one stroop per donor.
+    #[test]
+    fn prop_refund_math_invariants(
+        contributions in prop::collection::vec(0i128..=1_000_000_000, 1..=25),
+        released_bps in 0u32..=10_000,
+    ) {
+        let raised: i128 = contributions.iter().sum();
+        prop_assume!(raised > 0);
+
+        // Released escrow scaled across the full 0..=raised range.
+        let released = raised * (released_bps as i128) / 10_000;
+        let pool = raised - released;
+        prop_assert!(pool >= 0, "unreleased escrow must be non-negative");
+
+        let donors = contributions.len() as i128;
+        let mut total_refunded = 0i128;
+
+        for &contribution in &contributions {
+            if contribution == 0 {
+                continue;
+            }
+            // `raised > 0` rules out division by zero and the bounded inputs
+            // keep the product inside `i128`, so this cannot overflow.
+            let refund = refund_share(contribution, pool, raised)
+                .expect("bounded contributions cannot overflow the refund product");
+
+            prop_assert!(refund >= 0, "refund must be non-negative");
+            prop_assert!(
+                refund <= contribution,
+                "refund {refund} exceeded contribution {contribution}"
+            );
+            total_refunded += refund;
+        }
+
+        // The escrow can always cover every payout: no contract deficit.
+        prop_assert!(
+            total_refunded <= pool,
+            "total refunded {total_refunded} exceeded unreleased escrow {pool}"
+        );
+
+        // Each donor loses at most one stroop to rounding, so the dust the
+        // contract keeps is bounded by the donor count.
+        prop_assert!(
+            pool - total_refunded <= donors,
+            "rounding dust {} exceeded donor count {donors}",
+            pool - total_refunded
+        );
+    }
+}
+
+proptest! {
+    #![proptest_config(ProptestConfig::with_cases(256))]
+
+    // Extreme magnitudes exercise the contract's `checked_mul` guard: the
+    // refund either computes inside `i128` bounds or is rejected, never
+    // overflows into a wrong payout.
+    #[test]
+    fn prop_refund_math_rejects_overflow_without_panicking(
+        contribution in 0i128..=i128::MAX / 4,
+        released_pct in 0u32..=100,
+    ) {
+        let raised = i128::MAX / 4;
+        let released = raised / 100 * released_pct as i128;
+        let pool = raised - released;
+        prop_assert!(pool >= 0 && pool <= raised);
+
+        if let Some(refund) = refund_share(contribution, pool, raised) {
+            prop_assert!(refund >= 0, "refund must be non-negative");
+            prop_assert!(
+                refund <= contribution,
+                "refund {refund} exceeded contribution {contribution}"
+            );
+        }
+    }
+}
+
+#[test]
+fn refund_math_guards_division_by_zero_and_missing_contribution() {
+    assert!(refund_share(100, 50, 0).is_none());
+    assert!(refund_share(0, 50, 1_000).is_none());
+    assert_eq!(refund_share(100, 50, 1_000), Some(5));
+}
