@@ -169,6 +169,7 @@ mod matching;
 mod metadata;
 mod min_donation;
 mod multisig;
+mod negative_auth;
 mod pause;
 mod pledge_scope;
 mod pledges;

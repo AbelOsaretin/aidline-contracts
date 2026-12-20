@@ -40,7 +40,7 @@ See the Drips [Terms and rules](https://docs.drips.network/wave/terms-and-rules/
 git clone https://github.com/aidline-org/aidline-contracts
 cd aidline-contracts
 rustup target add wasm32v1-none
-cargo install --locked stellar-cli
+cargo install --locked stellar-cli --version 28.1.0
 make test
 ```
 
