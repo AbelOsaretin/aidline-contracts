@@ -866,3 +866,61 @@ fn test_bond_events_emitted() {
 
     assert_eq!(s.token.balance(&bonded), 900);
 }
+
+#[test]
+fn test_sponsor_events_emitted() {
+    let s = Setup::new();
+    let env = &s.env;
+    let contract = &s.client.address;
+
+    let id = s.client.create_campaign(
+        &s.creator,
+        &s.beneficiary,
+        &s.verifier,
+        &s.token.address,
+        &CampaignKind::Climate,
+        &String::from_str(env, "ipfs://sp-payloads"),
+        &(env.ledger().timestamp() + 30 * DAY),
+        &vec![env, 2_000_000],
+    );
+    let sponsor = s.donor(1_000_000);
+    let donor = s.donor(500_000);
+
+    s.client
+        .deposit_sponsor_pool(&sponsor, &id, &5_000, &1_000_000);
+    assert_event_3(
+        env,
+        contract,
+        symbol_short!("sp_depos"),
+        &id,
+        &sponsor,
+        (1_000_000_i128, 5_000_u32, 1_000_000_i128),
+        "expected SponsorPoolDeposited event with amount, ratio and cap payload",
+    );
+
+    s.client.donate(&donor, &id, &500_000);
+    s.client.apply_matching(&sponsor, &id, &donor, &500_000);
+    assert_event_3(
+        env,
+        contract,
+        symbol_short!("sp_match"),
+        &id,
+        &sponsor,
+        (donor.clone(), 500_000_i128, 250_000_i128),
+        "expected MatchingApplied event with donor, donation and matched payload",
+    );
+
+    s.client.cancel_campaign(&s.creator, &id);
+    s.client.return_sponsor_pool(&sponsor, &id);
+    assert_event_3(
+        env,
+        contract,
+        symbol_short!("sp_ret"),
+        &id,
+        &sponsor,
+        750_000_i128,
+        "expected SponsorPoolReturned event with remaining amount payload",
+    );
+
+    assert_eq!(s.token.balance(&sponsor), 750_000);
+}
