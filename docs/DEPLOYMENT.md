@@ -64,10 +64,13 @@ The script builds with `--locked` into a fresh target directory, with incrementa
 
 The script:
 
-1. Builds the contract.
-2. Deploys it with the identity as **admin** and native XLM as the token. Pass a token contract id as the second argument to use another token.
-3. Registers the admin as the first verifier so you can test the whole flow.
-4. Writes the result to `.env.testnet`.
+1. Checks its prerequisites before touching the network: the `stellar` CLI is in `PATH`, the identity exists in the keystore, testnet is reachable, and the identity holds testnet XLM (it offers to fund the identity with friendbot if the balance is empty).
+2. Builds the contract and verifies that `target/wasm32v1-none/release/aidline.wasm` was produced.
+3. Deploys it with the identity as **admin** and native XLM as the token. Pass a token contract id as the second argument to use another token.
+4. Registers the admin as the first verifier so you can test the whole flow.
+5. Writes the result to `.env.testnet` and checks that every entry in it is well formed.
+
+Each step fails with a message that names the command to run next instead of an opaque network error.
 
 `.env.testnet` looks like this:
 
