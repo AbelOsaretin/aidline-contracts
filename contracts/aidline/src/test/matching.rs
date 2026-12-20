@@ -308,7 +308,7 @@ fn return_sponsor_pool_with_zero_remaining_skips_token_transfer() {
     let donor = s.donor(1_000_000);
 
     s.client
-        .deposit_sponsor_pool(&sponsor, &id, &10_000, &1_000_000, &1_000_000);
+        .deposit_sponsor_pool(&sponsor, &id, &10_000, &1_000_000);
     s.client.donate(&donor, &id, &1_000_000);
     assert_eq!(
         s.client.apply_matching(&sponsor, &id, &donor, &1_000_000),
@@ -339,7 +339,7 @@ fn deposit_sponsor_pool_rejected_when_campaign_fully_funded() {
 
     assert_eq!(
         s.client
-            .try_deposit_sponsor_pool(&sponsor, &id, &5_000, &1_000_000, &1_000_000),
+            .try_deposit_sponsor_pool(&sponsor, &id, &5_000, &1_000_000),
         Err(Ok(Error::GoalExceeded))
     );
     assert!(s.client.get_sponsor_pool(&id, &sponsor).is_none());
@@ -351,7 +351,7 @@ fn deposit_sponsor_pool_rejected_when_campaign_fully_funded() {
     s.client.approve_milestone(&id, &s.proof());
     assert_eq!(
         s.client
-            .try_deposit_sponsor_pool(&sponsor, &id, &5_000, &1_000_000, &1_000_000),
+            .try_deposit_sponsor_pool(&sponsor, &id, &5_000, &1_000_000),
         Err(Ok(Error::CampaignNotActive))
     );
 }
@@ -366,7 +366,7 @@ fn deposit_sponsor_pool_succeeds_when_partially_funded() {
     s.client.donate(&donor, &id, &500);
 
     s.client
-        .deposit_sponsor_pool(&sponsor, &id, &5_000, &1_000_000, &1_000_000);
+        .deposit_sponsor_pool(&sponsor, &id, &5_000, &1_000_000);
     let pool = s.client.get_sponsor_pool(&id, &sponsor).unwrap();
     assert_eq!(pool.deposited, 1_000_000);
     assert_eq!(pool.remaining, 1_000_000);

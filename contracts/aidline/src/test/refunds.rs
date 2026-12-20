@@ -370,12 +370,15 @@ fn sweep_dust_requires_admin_and_rejects_self_recipient() {
     let treasury = Address::generate(&s.env);
 
     // Non-admin invocation fails authorization.
-    let res = s.client.mock_auths(&[]).try_sweep_dust(&treasury);
+    let res = s
+        .client
+        .mock_auths(&[])
+        .try_sweep_dust(&s.token.address, &treasury);
     assert_eq!(res.unwrap_err(), Err(InvokeError::Abort));
 
     // Contract address cannot be the sweep recipient.
     assert_eq!(
-        s.client.try_sweep_dust(&s.client.address),
+        s.client.try_sweep_dust(&s.token.address, &s.client.address),
         Err(Ok(Error::Unauthorized))
     );
 }
@@ -415,14 +418,14 @@ fn sweep_dust_recovers_abandoned_rounding_dust_and_protects_obligations() {
     let _bonded = s.bonded_verifier(1_000, 500);
 
     // When obligations equal balance, sweeping transfers 0.
-    assert_eq!(s.client.sweep_dust(&treasury), 0);
+    assert_eq!(s.client.sweep_dust(&s.token.address, &treasury), 0);
     assert_eq!(s.token.balance(&treasury), 0);
 
     // First two asymmetrical refunds: 71 and 142 (third donor still owes 285 + 2 dust).
     assert_eq!(s.client.refund(&donor_a, &id), 71);
     assert_eq!(s.client.refund(&donor_b, &id), 142);
     // Still not finalized because donor_c has not claimed yet.
-    assert_eq!(s.client.sweep_dust(&treasury), 0);
+    assert_eq!(s.client.sweep_dust(&s.token.address, &treasury), 0);
 
     // Third donor refunds 285; 500 - (71 + 142 + 285) = 2 stroops of dust remain.
     assert_eq!(s.client.refund(&donor_c, &id), 285);
@@ -430,13 +433,13 @@ fn sweep_dust_recovers_abandoned_rounding_dust_and_protects_obligations() {
     assert_eq!(s.token.balance(&s.client.address), expected_protected + 2);
 
     // Sweep transfers only the 2 stroops of abandoned dust and emits DustSwept.
-    assert_eq!(s.client.sweep_dust(&treasury), 2);
+    assert_eq!(s.client.sweep_dust(&s.token.address, &treasury), 2);
     assert!(!s.env.events().all().events().is_empty());
     assert_eq!(s.token.balance(&treasury), 2);
     assert_eq!(s.token.balance(&s.client.address), expected_protected);
 
     // Repeated sweep finds 0 surplus.
-    assert_eq!(s.client.sweep_dust(&treasury), 0);
+    assert_eq!(s.client.sweep_dust(&s.token.address, &treasury), 0);
 }
 
 #[test]

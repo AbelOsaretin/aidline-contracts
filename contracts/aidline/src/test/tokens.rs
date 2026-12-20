@@ -108,6 +108,70 @@ fn campaigns_with_different_tokens_operate_side_by_side() {
 }
 
 #[test]
+fn sweep_dust_sweeps_secondary_token_dust_and_leaves_default_token_alone() {
+    let s = Setup::new();
+    let env = &s.env;
+    let treasury = Address::generate(env);
+
+    let usdc_sac = env.register_stellar_asset_contract_v2(s.admin.clone());
+    let usdc_addr = usdc_sac.address();
+    let usdc = TokenClient::new(env, &usdc_addr);
+    s.client.add_allowed_token(&usdc_addr);
+
+    // Dust campaign in USDC: 700 raised, 200 released, then cancelled.
+    let dust_id = s.client.create_campaign(
+        &s.creator,
+        &s.beneficiary,
+        &s.verifier,
+        &usdc_addr,
+        &CampaignKind::Climate,
+        &String::from_str(env, "ipfs://usdc-dust"),
+        &(env.ledger().timestamp() + 30 * DAY),
+        &vec![env, 200, 500],
+    );
+    let donor_a = Address::generate(env);
+    let donor_b = Address::generate(env);
+    let donor_c = Address::generate(env);
+    for (donor, amount) in [(&donor_a, 100), (&donor_b, 200), (&donor_c, 400)] {
+        StellarAssetClient::new(env, &usdc_addr).mint(donor, &amount);
+        s.client.donate(donor, &dust_id, &amount);
+    }
+    s.client.approve_milestone(&dust_id, &s.proof());
+    s.client.cancel_campaign(&s.creator, &dust_id);
+    // 71 + 142 + 285 refunded of 500 pool: 2 stroops of USDC dust remain.
+    assert_eq!(s.client.refund(&donor_a, &dust_id), 71);
+    assert_eq!(s.client.refund(&donor_b, &dust_id), 142);
+    assert_eq!(s.client.refund(&donor_c, &dust_id), 285);
+    assert_eq!(usdc.balance(&s.client.address), 2);
+
+    // An active USDC campaign keeps its escrow protected from the sweep.
+    let active_id = s.client.create_campaign(
+        &s.creator,
+        &s.beneficiary,
+        &s.verifier,
+        &usdc_addr,
+        &CampaignKind::Emergency,
+        &String::from_str(env, "ipfs://usdc-active"),
+        &(env.ledger().timestamp() + 30 * DAY),
+        &vec![env, 500],
+    );
+    let active_donor = Address::generate(env);
+    StellarAssetClient::new(env, &usdc_addr).mint(&active_donor, &500);
+    s.client.donate(&active_donor, &active_id, &500);
+
+    // Sweeping the default token finds nothing and moves no USDC.
+    assert_eq!(s.client.sweep_dust(&s.token.address, &treasury), 0);
+    assert_eq!(s.token.balance(&treasury), 0);
+    assert_eq!(usdc.balance(&treasury), 0);
+
+    // Only the USDC dust is swept; the active escrow stays put.
+    assert_eq!(s.client.sweep_dust(&usdc_addr, &treasury), 2);
+    assert_eq!(usdc.balance(&treasury), 2);
+    assert_eq!(usdc.balance(&s.client.address), 500);
+    assert_eq!(s.token.balance(&s.client.address), 0);
+}
+
+#[test]
 fn multi_token_fast_track_and_governance_token_bonds_are_isolated() {
     let s = Setup::new();
     let env = &s.env;

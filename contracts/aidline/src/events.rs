@@ -553,5 +553,7 @@ pub struct CampaignArchived {
 pub struct DustSwept {
     #[topic]
     pub to: Address,
+    #[topic]
+    pub token: Address,
     pub amount: i128,
 }
