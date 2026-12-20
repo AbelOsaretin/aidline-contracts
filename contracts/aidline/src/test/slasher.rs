@@ -28,7 +28,9 @@ fn the_admin_is_the_slasher_until_another_is_set() {
     assert_eq!(s.client.get_slasher(), s.admin);
 
     let v = s.bonded_verifier(1_000, 400);
-    let id = s.campaign();
+    let id = s.campaign_for(&v);
+    let donor = s.donor(100);
+    s.client.donate(&donor, &id, &100);
     assert!(only_signed_by(&s, &s.admin, &v, id).is_ok());
     assert_eq!(s.client.get_verifier_bond(&v).unwrap().remaining, 300);
 }
@@ -45,7 +47,9 @@ fn only_the_new_slasher_can_slash_and_the_admin_cannot() {
     assert_eq!(s.client.get_slasher(), slasher);
 
     let v = s.bonded_verifier(1_000, 400);
-    let id = s.campaign();
+    let id = s.campaign_for(&v);
+    let donor = s.donor(100);
+    s.client.donate(&donor, &id, &100);
 
     assert!(only_signed_by(&s, &s.admin, &v, id).is_err());
     assert_eq!(s.client.get_verifier_bond(&v).unwrap().remaining, 400);

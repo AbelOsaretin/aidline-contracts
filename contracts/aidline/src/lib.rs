@@ -862,6 +862,7 @@ impl Aidline {
     /// - [`Error::SlashExceedsBond`]: `slash_amount` exceeds remaining bond.
     /// - [`Error::CampaignNotFound`]: no campaign with `campaign_id` exists.
     /// - [`Error::CampaignNotActive`]: campaign is completed.
+    /// - [`Error::NotVerifier`]: `verifier` is not assigned to `campaign_id`.
     pub fn slash_verifier(
         env: Env,
         caller: Address,
@@ -898,6 +899,9 @@ impl Aidline {
         let campaign = storage::campaign(&env, campaign_id)?;
         if campaign.status == CampaignStatus::Completed {
             return Err(Error::CampaignNotActive);
+        }
+        if !campaign.verifiers.contains(&verifier) {
+            return Err(Error::NotVerifier);
         }
 
         bond.remaining -= slash_amount;

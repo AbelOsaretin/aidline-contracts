@@ -310,9 +310,12 @@ fn test_events_emitted() {
     let bonded = s2.donor(1_000);
     s2.client.register_with_bond(&bonded, &500);
     assert_event_topic(&s2, symbol_short!("vb_post"));
-    let id_bond = s2.campaign();
+    let id_bond = s2.campaign_for(&bonded);
+    let bond_donor = s2.donor(100);
+    s2.client.donate(&bond_donor, &id_bond, &100);
     s2.client.slash_verifier(&s2.admin, &bonded, &id_bond, &100);
     assert_event_topic(&s2, symbol_short!("vb_slash"));
+    s2.client.cancel_campaign(&s2.creator, &id_bond);
     s2.client.deregister_verifier(&bonded, &bonded);
     assert_event_topic(&s2, symbol_short!("vb_dereg"));
     s2.client.withdraw_bond(&bonded);
@@ -675,7 +678,9 @@ fn test_event_topic_schema_consistency() {
 
     // BondSlashed: (vb_slash, campaign_id, verifier)
     let bonded = s.bonded_verifier(1_000, 400);
-    let campaign_id = s.campaign();
+    let campaign_id = s.campaign_for(&bonded);
+    let slash_donor = s.donor(100);
+    s.client.donate(&slash_donor, &campaign_id, &100);
     s.client
         .slash_verifier(&s.admin, &bonded, &campaign_id, &100);
     assert!(has_topic_3(

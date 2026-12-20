@@ -20,6 +20,8 @@ fn bond_is_locked_while_a_campaign_is_open_and_free_after_cancel() {
     let s = Setup::new();
     let v = s.bonded_verifier(1_000, 400);
     let id = campaign_for(&s, &v);
+    let donor = s.donor(100);
+    s.client.donate(&donor, &id, &100);
     s.client.deregister_verifier(&v, &v);
 
     assert_eq!(
