@@ -3070,6 +3070,8 @@ impl Aidline {
         storage::save_campaign(&env, &target);
         let previous = storage::contribution(&env, to_campaign, &donor);
         storage::set_contribution(&env, to_campaign, &donor, previous + amount);
+        let unmatched = storage::unmatched_donation(&env, to_campaign, &donor);
+        storage::set_unmatched_donation(&env, to_campaign, &donor, unmatched + amount);
         storage::add_campaign_donor(&env, to_campaign, &donor);
 
         Refunded {
