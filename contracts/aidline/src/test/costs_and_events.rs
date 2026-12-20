@@ -924,3 +924,88 @@ fn test_sponsor_events_emitted() {
 
     assert_eq!(s.token.balance(&sponsor), 750_000);
 }
+
+#[test]
+fn test_pledge_events_emitted() {
+    let s = Setup::new();
+    let env = &s.env;
+    let contract = &s.client.address;
+
+    let id = s.campaign();
+    let pledgor = s.donor(1_000);
+    let expiry = env.ledger().sequence() + 1_000;
+    s.token.approve(&pledgor, contract, &300, &expiry);
+
+    let pledge_id = s.client.create_pledge(&pledgor, &id, &300);
+    assert_event_3(
+        env,
+        contract,
+        symbol_short!("pl_creat"),
+        &id,
+        &pledgor,
+        (pledge_id, 300_i128),
+        "expected PledgeCreated event with pledge id and pledged amount payload",
+    );
+
+    s.client.approve_milestone(&id, &s.proof());
+    assert_event_3(
+        env,
+        contract,
+        symbol_short!("pl_pull"),
+        &id,
+        &pledgor,
+        (pledge_id, 300_i128),
+        "expected PledgePulled event with pledge id and pulled amount payload",
+    );
+    assert_event_3(
+        env,
+        contract,
+        symbol_short!("pl_settl"),
+        &id,
+        &0u32,
+        300_i128,
+        "expected PledgeSettlement event with milestone index and total pulled payload",
+    );
+
+    let pledgor2 = s.donor(500);
+    s.token.approve(&pledgor2, contract, &200, &expiry);
+    let pledge_id2 = s.client.create_pledge(&pledgor2, &id, &200);
+
+    env.as_contract(contract, || {
+        crate::events::PledgeSkipped {
+            pledge_id,
+            campaign_id: id,
+            donor: pledgor.clone(),
+            reason: crate::SKIP_REASON_NO_ALLOWANCE,
+        }
+        .publish(env);
+        crate::events::PledgeSkipped {
+            pledge_id: pledge_id2,
+            campaign_id: id,
+            donor: pledgor2.clone(),
+            reason: crate::SKIP_REASON_EXHAUSTED,
+        }
+        .publish(env);
+    });
+
+    assert_eq!(crate::SKIP_REASON_NO_ALLOWANCE, 1);
+    assert_eq!(crate::SKIP_REASON_EXHAUSTED, 2);
+    assert_event_3(
+        env,
+        contract,
+        symbol_short!("pl_skip"),
+        &id,
+        &pledgor,
+        (pledge_id, 1u32),
+        "expected PledgeSkipped event with no-allowance reason payload",
+    );
+    assert_event_3(
+        env,
+        contract,
+        symbol_short!("pl_skip"),
+        &id,
+        &pledgor2,
+        (pledge_id2, 2u32),
+        "expected PledgeSkipped event with exhausted reason payload",
+    );
+}
