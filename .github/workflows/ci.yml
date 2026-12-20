@@ -19,8 +19,12 @@ jobs:
       - uses: Swatinem/rust-cache@v2
       - name: Format
         run: cargo fmt --all -- --check
+      - name: Format (fuzz)
+        run: cd fuzz && cargo fmt --all -- --check
       - name: Lint
         run: cargo clippy --all-targets -- -D warnings
+      - name: Lint (fuzz)
+        run: cd fuzz && cargo clippy --all-targets -- -D warnings
       - name: Test
         run: cargo test
       - name: Install Stellar CLI

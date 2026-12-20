@@ -66,37 +66,19 @@ use soroban_sdk::{
 /// One operation in a random sequence.
 #[derive(Debug, Clone, Copy, Arbitrary)]
 pub enum Op {
-    Donate {
-        amount_mod: u32,
-    },
+    Donate { amount_mod: u32 },
     ApproveMilestone,
     Cancel,
-    Refund {
-        use_donor_b: bool,
-    },
-    DepositSponsorPool {
-        ratio_bps_mod: u8,
-        cap_mod: u32,
-    },
-    ApplyMatching {
-        donation_mod: u32,
-    },
+    Refund { use_donor_b: bool },
+    DepositSponsorPool { ratio_bps_mod: u8, cap_mod: u32 },
+    ApplyMatching { donation_mod: u32 },
     ReturnSponsorPool,
-    AdvanceTime {
-        seconds: u32,
-    },
-    CreatePledge {
-        use_donor_b: bool,
-        amount_mod: u32,
-    },
-    RegisterWithBond {
-        bond_amount_mod: u32,
-    },
+    AdvanceTime { seconds: u32 },
+    CreatePledge { use_donor_b: bool, amount_mod: u32 },
+    RegisterWithBond { bond_amount_mod: u32 },
     DeregisterVerifier,
     WithdrawBond,
-    SlashVerifier {
-        slash_amount_mod: u32,
-    },
+    SlashVerifier { slash_amount_mod: u32 },
 }
 
 /// Decode raw bytes into a sequence of operations using a byte-driven approach.
@@ -414,17 +396,16 @@ fuzz_target!(|data: &[u8]| {
                 }
             }
             Op::ReturnSponsorPool => {
-                if sponsor_pool_active {
-                    if client
+                if sponsor_pool_active
+                    && client
                         .try_return_sponsor_pool(&sponsor, &campaign_id)
                         .is_ok()
-                    {
-                        sponsor_pool_active = false;
-                        model.sponsor_remaining = 0;
-                        // matched stays so accounting check still holds:
-                        // deposited = matched + 0 (remaining)
-                        model.sponsor_deposited = model.sponsor_matched;
-                    }
+                {
+                    sponsor_pool_active = false;
+                    model.sponsor_remaining = 0;
+                    // matched stays so accounting check still holds:
+                    // deposited = matched + 0 (remaining)
+                    model.sponsor_deposited = model.sponsor_matched;
                 }
             }
             Op::AdvanceTime { seconds } => {
@@ -465,11 +446,9 @@ fuzz_target!(|data: &[u8]| {
                 }
             }
             Op::WithdrawBond => {
-                if bond_active {
-                    if client.try_withdraw_bond(&bonded_verifier).is_ok() {
-                        bond_active = false;
-                        model.bond_remaining = 0;
-                    }
+                if bond_active && client.try_withdraw_bond(&bonded_verifier).is_ok() {
+                    bond_active = false;
+                    model.bond_remaining = 0;
                 }
             }
             Op::SlashVerifier { slash_amount_mod } => {
@@ -507,11 +486,7 @@ fuzz_target!(|data: &[u8]| {
         } else {
             0
         };
-        let bond_hold = if bond_active {
-            model.bond_remaining
-        } else {
-            0
-        };
+        let bond_hold = if bond_active { model.bond_remaining } else { 0 };
         let campaign_escrow =
             (model.raised - model.released + model.slashed_recovery - total_refunded).max(0);
         let expected_balance = campaign_escrow + sponsor_hold + bond_hold;
