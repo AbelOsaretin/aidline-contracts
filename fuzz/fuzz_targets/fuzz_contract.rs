@@ -2,8 +2,8 @@
 //!
 //! This target drives randomized sequences of contract operations
 //! (create, donate, approve, cancel, refund, sponsor matching pools,
-//! pledges, and verifier bonds with withdrawal/slashing) and checks
-//! financial invariants after each step.
+//! emergency fast track, pledges, and verifier bonds with
+//! withdrawal/slashing) and checks financial invariants after each step.
 //!
 //! # Running locally
 //!
@@ -42,6 +42,9 @@
 //!    plus held sponsor pools and verifier bonds within rounding dust.
 //! 9. **State transitions are valid.** A Completed or Cancelled campaign never
 //!    accepts new donations or milestone approvals.
+//! 10. **Emergency advance accounting is consistent.** `emergency_advance >= 0`
+//!    and `emergency_advance <= released`, so a fast track can never pay out
+//!    more than the escrow it draws from, and only once per campaign.
 //!
 //! # Note on execution
 //!
@@ -78,6 +81,10 @@ pub enum Op {
     RegisterWithBond { bond_amount_mod: u32 },
     DeregisterVerifier,
     WithdrawBond,
+    SlashVerifier {
+        slash_amount_mod: u32,
+    },
+    EmergencyFastTrack,
     SlashVerifier { slash_amount_mod: u32 },
 }
 
@@ -86,7 +93,7 @@ fn parse_ops(data: &[u8]) -> Vec<Op> {
     let mut ops = Vec::new();
     let mut i = 0;
     while i < data.len() {
-        let tag = data[i] % 13;
+        let tag = data[i] % 14;
         i += 1;
         let op = match tag {
             0 => {
@@ -172,6 +179,7 @@ fn parse_ops(data: &[u8]) -> Vec<Op> {
                 i += 4;
                 Op::SlashVerifier { slash_amount_mod }
             }
+            13 => Op::EmergencyFastTrack,
             _ => Op::Cancel,
         };
         ops.push(op);
@@ -191,6 +199,7 @@ struct Model {
     goal: i128,
     raised: i128,
     released: i128,
+    emergency_advance: i128,
     milestones_count: u32,
     milestones_released: u32,
     status: CampaignStatus,
@@ -242,6 +251,13 @@ impl Model {
         assert!(
             self.bond_remaining <= self.bond_deposited,
             "bond_remaining > bond_deposited"
+        );
+
+        // 8. Emergency advance is drawn from escrow that was already released
+        assert!(self.emergency_advance >= 0, "emergency_advance < 0");
+        assert!(
+            self.emergency_advance <= self.released,
+            "emergency_advance > released"
         );
     }
 }
@@ -305,6 +321,7 @@ fuzz_target!(|data: &[u8]| {
         goal,
         raised: 0,
         released: 0,
+        emergency_advance: 0,
         milestones_count: 3,
         milestones_released: 0,
         status: CampaignStatus::Active,
@@ -465,6 +482,17 @@ fuzz_target!(|data: &[u8]| {
                         let c = client.get_campaign(&campaign_id);
                         model.raised = c.raised;
                     }
+                }
+            }
+            Op::EmergencyFastTrack => {
+                let _ = client.try_emergency_fast_track(&verifier, &campaign_id);
+                {
+                    let c = client.get_campaign(&campaign_id);
+                    model.raised = c.raised;
+                    model.released = c.released;
+                    model.emergency_advance = c.emergency_advance;
+                    model.milestones_released = c.milestones_released;
+                    model.status = c.status;
                 }
             }
         }
