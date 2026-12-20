@@ -1636,6 +1636,12 @@ impl Aidline {
         if blocked {
             storage::remove_pending_approval(&env, campaign_id);
             storage::save_milestone_approvals(&env, campaign_id, pending.index, &Vec::new(&env));
+            storage::save_milestone_approval_proofs(
+                &env,
+                campaign_id,
+                pending.index,
+                &Vec::new(&env),
+            );
             MilestoneBlocked {
                 campaign_id,
                 index: pending.index,
