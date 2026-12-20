@@ -13,7 +13,9 @@ This document explains how the Aidline contract is put together and why. If you 
 
 | Role | Powers |
 | --- | --- |
-| Admin | Adds and removes verifiers, can cancel any campaign, can hand admin to another address, can slash verifier bonds, can pause/unpause for emergencies, can upgrade contract code |
+| Admin | Adds and removes verifiers, can cancel any campaign, can reassign a campaign's verifier, can hand admin to another address, can slash verifier bonds, can pause/unpause for emergencies, can upgrade contract code |
+| VerifierManager | A delegated `Role::VerifierManager` account: adds, removes and deregisters verifiers on the admin's behalf |
+| Slasher | A delegated `Role::Slasher` account (the admin until `set_slasher` names another address): slashes a verifier's bond |
 | Creator | Opens campaigns, can cancel their own campaign |
 | Beneficiary | Receives milestone payouts. Often the same as the creator, but can be a separate NGO wallet |
 | Verifier | Approves milestones for campaigns assigned to them, while registered by the admin. Must post a bond to register. |
@@ -493,11 +495,8 @@ Frontends and indexers frequently need to enumerate who donated to a campaign wi
 
 ## Known limitations and roadmap
 
-- Verifier reassignment for a live campaign
-- Overfunding and stretch goals
-- Multi token campaigns
-- TTL keeper for very long climate campaigns
-- Enumerate sponsor pools per campaign (requires off-chain indexer)
+- Overfunding a campaign beyond its goal (stretch milestones raise the goal, they do not allow going past it)
+- An automated keeper for very long climate campaigns (`bump_campaign_ttl` exists, something still has to call it)
 - Enumerate all historical/inactive pledges per campaign (active pledges can be queried on-chain via `get_active_pledges_for_campaign`)
 - External security audit before mainnet
 

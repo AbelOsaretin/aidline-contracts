@@ -53,19 +53,64 @@ See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for storage layout, events, and
 
 ## Contract interface
 
+Every public entry point, grouped by area. [`contracts/aidline/src/lib.rs`](contracts/aidline/src/lib.rs) holds the exact signature of each one.
+
 | Function | Who can call | Description |
 | --- | --- | --- |
 | `__constructor(admin, token)` | deployer | Sets the admin and the token all campaigns raise in |
-| `add_verifier(verifier)` | admin | Registers a verifier |
-| `remove_verifier(verifier)` | admin | Unregisters a verifier and freezes their approvals |
-| `set_admin(new_admin)` | admin | Transfers admin rights |
-| `create_campaign(creator, beneficiary, verifier, kind, metadata_uri, deadline, milestones)` | anyone | Opens a campaign, returns its id |
-| `donate(donor, campaign_id, amount)` | anyone | Sends tokens into escrow |
-| `approve_milestone(campaign_id, proof_uri)` | campaign verifier | Releases the next milestone |
-| `cancel_campaign(caller, campaign_id)` | creator or admin | Stops the campaign and opens refunds |
-| `refund(donor, campaign_id)` | donor | Claims a pro rata refund after cancel or expiry |
-| `get_campaign`, `campaign_count`, `contribution_of`, `is_verifier`, `get_verifier_campaign_count`, `is_milestone_overdue`, `admin`, `token` | anyone | Read only views |
-| `version` | anyone | Read-only semantic version string (`MAJOR.MINOR.PATCH`, e.g. `"0.1.0"`) from `Cargo.toml` for runtime introspection |
+| `grant_role(role, account)`, `revoke_role(role, account)`, `has_role(role, account)` | admin (grant/revoke), anyone (has_role) | Delegates and queries the `VerifierManager` and `Slasher` roles |
+| `set_admin(new_admin)` | admin | Hands admin rights straight to a new address |
+| `nominate_admin(candidate)`, `propose_admin(new_admin)`, `accept_admin()` | admin, then the candidate | Two step admin handover; `pending_admin()` reports the candidate |
+| `pause()`, `unpause()` | admin | Stops and restarts the state changing entry points |
+| `upgrade(new_wasm_hash)` | admin | Replaces the deployed WASM |
+| `schema_version()`, `migrate()` | anyone (read), admin (migrate) | Reports and upgrades the storage schema |
+| `set_platform_fee(fee_bps)`, `set_treasury(treasury)`, `sweep_dust(to)` | admin | Platform fee, treasury and dust left over after refunds |
+| `add_allowed_token(token)`, `remove_allowed_token(token)`, `is_token_allowed(token)` | admin (change), anyone (read) | Token allowlist used when a campaign is created |
+| `queue_action(action)`, `cancel_action(action_id)`, `execute_action(action_id)`, `queued_action(action_id)` | admin or slasher (queue), admin (cancel), anyone (execute after the delay) | Two day timelock around reassignment, slashing and the bond rules |
+| `add_verifier(caller, verifier)`, `remove_verifier(caller, verifier)` | admin or VerifierManager | Registers or unregisters a verifier without a bond |
+| `deregister_verifier(caller, verifier)` | verifier, admin or VerifierManager | Starts the bond withdrawal for a verifier |
+| `set_verifier_profile(verifier, profile_uri)` | admin | Sets a verifier's public profile URI |
+| `set_bond_requirement(amount)`, `set_bond_withdraw_delay(delay)` | admin | The bond every verifier must post and how long they wait to withdraw it |
+| `register_with_bond(verifier, bond_amount)` | anyone | Registers as a verifier by posting at least the required bond |
+| `withdraw_bond(verifier)` | verifier | Returns the bond after the delay, once no campaigns are still active |
+| `slash_verifier(caller, verifier, campaign_id, slash_amount)` | the slasher (the admin until `set_slasher` says otherwise) | Slashes a bond into that campaign's escrow for its donors |
+| `set_slasher(slasher)` | admin | Names the address allowed to slash |
+| `reassign_verifier(campaign_id, new_verifier)` | admin | Moves a live campaign to another verifier (at most 2 per campaign) |
+| `create_campaign(creator, beneficiary, verifier, token, kind, metadata_uri, deadline, milestones)` | anyone | Opens a campaign and returns its id |
+| `create_campaign_min_donation(..., min_donation)`, `create_campaign_with_cooldown(..., approval_cooldown)`, `create_campaign_with_due_dates(..., milestone_due_dates)`, `create_campaign_beneficiaries(creator, beneficiaries, ...)`, `create_campaign_with_stretch(..., stretch_milestones)`, `create_campaign_challenge_window(..., challenge_window)`, `create_campaign_with_streams(..., stream_days)` | anyone | The same arguments as `create_campaign` plus a minimum donation floor, an approval cooldown, per milestone due dates, split beneficiaries, stretch milestones, a challenge window or a stream schedule |
+| `create_multisig_campaign(creator, beneficiary, verifiers, threshold, token, kind, metadata_uri, deadline, milestones)` | anyone | Opens a campaign that needs `threshold` of its `verifiers` to approve each milestone |
+| `donate(donor, campaign_id, amount)` | anyone | Sends tokens into escrow, up to the remaining goal |
+| `deposit_sponsor_pool(sponsor, campaign_id, ratio_bps, amount)` | sponsor | Creates or tops up a matching pool |
+| `apply_matching(sponsor, campaign_id, donor, donation_amount)` | anyone | Matches a donation from the pool while the campaign is active |
+| `return_sponsor_pool(sponsor, campaign_id)` | sponsor | Returns whatever the pool never matched |
+| `create_pledge(donor, campaign_id, pledged_amount)` | donor | Records a pledge backed by a token allowance |
+| `cancel_pledge(donor, pledge_id)` | donor | Drops a pledge that has not been pulled yet |
+| `approve_milestone(campaign_id, proof_uri)` | campaign verifier | Releases the next milestone to the beneficiary |
+| `approve_milestone_multisig(campaign_id, verifier, proof_uri)` | any listed verifier | Records one vote towards the multisig threshold |
+| `reject_milestone(campaign_id, reason, details_uri)` | campaign verifier | Rejects the milestone instead of releasing it |
+| `propose_milestone_approval(campaign_id, verifier, proof_uri)` | campaign verifier | Starts a challenge window instead of paying immediately |
+| `finalize_milestone(campaign_id)` | anyone | Pays a proposal out once its challenge window has passed |
+| `block_milestone(caller, campaign_id)` | admin or donors | Blocks a proposal during its challenge window |
+| `emergency_fast_track(campaign_id)` | campaign verifier | Releases the capped advance on an `Emergency` campaign |
+| `claim_streamed(campaign_id)` | beneficiary | Claims the payout streamed so far |
+| `cancel_campaign(caller, campaign_id)`, `cancel_campaign_with_reason(caller, campaign_id, reason_uri)` | creator or admin | Stops the campaign and opens refunds |
+| `archive_campaign(campaign_id)` | anyone | Deletes the state of a finished campaign once everything is paid out |
+| `refund(donor, campaign_id)` | donor | Claims a pro rata share of what was never released |
+| `refund_for(donor, campaign_id)` | anyone | Pushes that refund to the donor; the tokens never go to the caller |
+| `rollover_refund(donor, from_campaign, to_campaign)` | donor | Moves a refund into another campaign instead of withdrawing it |
+| `vote_cancel(donor, campaign_id)`, `withdraw_cancel_vote(donor, campaign_id)` | donor | Votes to cancel a stalled campaign, or takes the vote back |
+| `execute_vote_cancel(campaign_id)`, `cancel_vote_weight(campaign_id)` | anyone | Applies the votes once the threshold and the stall period are met |
+| `update_metadata(campaign_id, new_metadata_uri)` | creator | Replaces the campaign's metadata URI |
+| `extend_deadline(campaign_id, new_deadline)`, `extend_deadline_by(campaign_id, additional_seconds)` | creator | The one time deadline extension |
+| `get_campaign(campaign_id)`, `get_campaign_status(campaign_id)`, `effective_status(campaign_id)`, `campaign_count()` | anyone | Campaign record, stored status, status including expiry, total count |
+| `remaining_to_goal(campaign_id)`, `get_campaign_headroom(campaign_id)`, `next_milestone(campaign_id)`, `get_campaign_milestones(campaign_id)`, `stretch_milestone_count(campaign_id)` | anyone | Funding progress and the milestone schedule |
+| `is_refundable(campaign_id)`, `refundable_amount(campaign_id, donor)`, `is_refundable_for(campaign_id, donor)`, `contribution_of(campaign_id, donor)`, `donors(campaign_id, start, limit)`, `get_beneficiaries(campaign_id)` | anyone | Refund state and who gave what; donors are paginated, 50 per page |
+| `is_verifier(who)`, `verifier_profile(verifier)`, `verifier_stats(verifier)`, `get_verifier_campaign_count(verifier)`, `verifier_reassignments(campaign_id)` | anyone | Verifier registry and track record |
+| `get_verifier_bond(verifier)`, `get_historical_verifier_bond(verifier, nonce)`, `get_verifier_bond_nonce(verifier)`, `bond_requirement()`, `bond_withdraw_delay()`, `total_bonded()`, `total_obligations(token)`, `get_slasher()`, `slashed_recovery(campaign_id)` | anyone | Bond, slasher and slashing state |
+| `get_sponsor_pool(campaign_id, sponsor)`, `get_sponsor_pools_for_campaign(campaign_id)`, `get_pledge(pledge_id)`, `get_active_pledges_for_campaign(campaign_id)` | anyone | Sponsor pools and pledges |
+| `milestone_due_dates(campaign_id)`, `get_milestone_due_date(campaign_id, index)`, `is_milestone_overdue(campaign_id)`, `challenge_window(campaign_id)`, `pending_approval(campaign_id)`, `get_milestone_approvals(campaign_id, milestone_index)`, `get_milestone_approval_proofs(campaign_id, milestone_index)`, `approval_cooldown(campaign_id)`, `last_approval_time(campaign_id)` | anyone | Due dates, the challenge window and the approval history |
+| `bump_campaign_ttl(campaign_id)`, `extend_campaign_ttl(campaign_id)` | anyone | Keeps the storage of a long running campaign alive |
+| `admin()`, `pending_admin()`, `token()`, `version()`, `is_paused()`, `platform_fee()`, `treasury()` | anyone | Contract wide settings, including `version`, the semantic version string from `Cargo.toml` |
 
 Error codes are documented in the [Error Code Reference](docs/ERRORS.md) and defined in [`errors.rs`](contracts/aidline/src/errors.rs).
 
