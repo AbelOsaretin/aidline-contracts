@@ -524,10 +524,10 @@ impl Aidline {
     /// after all refunds on finalized campaigns have been claimed) to `to`.
     ///
     /// Only the admin may call this. Computes total active contract obligations
-    /// (unreleased campaign escrow, slashed recovery reserves, unclaimed
-    /// streams, active sponsor pools, and active or pending-withdrawal verifier
-    /// bonds) and restricts the transfer strictly to
-    /// `actual_balance - obligations` (clamped at `0`). Emits [`DustSwept`]
+    /// for `token` (unreleased campaign escrow, slashed recovery reserves,
+    /// unclaimed streams, active sponsor pools, and active or
+    /// pending-withdrawal verifier bonds) and restricts the transfer strictly
+    /// to `actual_balance - obligations` (clamped at `0`). Emits [`DustSwept`]
     /// and returns the amount swept.
     ///
     /// # Errors
@@ -535,30 +535,34 @@ impl Aidline {
     ///   contract address itself.
     /// - [`Error::TokenTransferFailed`]: transferring the surplus dust to `to`
     ///   failed.
-    pub fn sweep_dust(env: Env, to: Address) -> Result<i128, Error> {
+    pub fn sweep_dust(env: Env, token: Address, to: Address) -> Result<i128, Error> {
         storage::admin(&env)?.require_auth();
         storage::bump_instance(&env);
         if to == env.current_contract_address() {
             return Err(Error::Unauthorized);
         }
 
-        let token_addr = storage::token(&env)?;
         let actual_balance =
-            token::Client::new(&env, &token_addr).balance(&env.current_contract_address());
-        let obligations = Self::compute_total_obligations(&env, &token_addr);
+            token::Client::new(&env, &token).balance(&env.current_contract_address());
+        let obligations = Self::compute_total_obligations(&env, &token);
         let surplus = (actual_balance - obligations).max(0);
 
         if surplus > 0 {
             Self::safe_transfer(
                 &env,
-                &token_addr,
+                &token,
                 &env.current_contract_address(),
                 &to,
                 surplus,
             )?;
         }
 
-        DustSwept { to, amount: surplus }.publish(&env);
+        DustSwept {
+            to,
+            token,
+            amount: surplus,
+        }
+        .publish(&env);
         Ok(surplus)
     }
 
